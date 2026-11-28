@@ -34,6 +34,8 @@ public class MarkerUtils {
 	// The unknown style's mark, see drawUnknownStyle, and its height as a share of the block's.
 	private static final String UNKNOWN_STYLE = "?";
 	private static final float UNKNOWN_STYLE_HEIGHT = 0.8f;
+	// The size of a style block over the width of its outline, see styleOutlineWidth.
+	private static final float STYLE_OUTLINE_SHARE = 30f;
 
 	// Read from the UI thread and the map's executor, which draws the map pins, at once.
 	private static final Map<String, Drawable> iconCache = new ConcurrentHashMap<>();
@@ -120,7 +122,8 @@ public class MarkerUtils {
 
 	/**
 	 * The block of the climbing styles: their cells on the style grid, or, with no style, the
-	 * unknown style's "?", wherever a style block is drawn (pins, dialogs and lists).
+	 * unknown style's "?", on a white square with a thin black outline, wherever a style block is
+	 * drawn (pins, dialogs and lists).
 	 *
 	 * @param scale how many times bigger than iconSIze to draw it, the cells keeping their place
 	 *              on the grid of iconSIze, so that it is that one drawn bigger, and as sharp
@@ -148,10 +151,20 @@ public class MarkerUtils {
 					fillPaint.setColor(Color.WHITE);
 					canvas.drawRect(0, 0, iconSIze, iconSIze, fillPaint);
 
+					// The thin black outline, on whole pixels so that it stays sharp, and the
+					// cells or the "?" in the room it leaves.
+					int outline = styleOutlineWidth(iconSIze);
+					fillPaint.setColor(Color.BLACK);
+					canvas.drawRect(0, 0, iconSIze, outline, fillPaint);
+					canvas.drawRect(0, iconSIze - outline, iconSIze, iconSIze, fillPaint);
+					canvas.drawRect(0, 0, outline, iconSIze, fillPaint);
+					canvas.drawRect(iconSIze - outline, 0, iconSIze, iconSIze, fillPaint);
+					canvas.translate(outline, outline);
+					int innerSize = iconSIze - 2 * outline;
 					if (styles.isEmpty()) {
-						drawUnknownStyle(canvas, iconSIze);
+						drawUnknownStyle(canvas, innerSize);
 					} else {
-						drawStyleGrid(canvas, styles, iconSIze);
+						drawStyleGrid(canvas, styles, innerSize);
 					}
 					iconCache.put(cacheKey, new BitmapDrawable(parent.getResources(), bitmap));
 				}
@@ -159,6 +172,14 @@ public class MarkerUtils {
 		}
 
 		return iconCache.get(cacheKey);
+	}
+
+	/**
+	 * How wide the outline of a style block of the size is, in pixels: thin, and a little wider
+	 * on the bigger blocks of the dialogs and lists, so that it shows as much there.
+	 */
+	static int styleOutlineWidth(int iconSize) {
+		return Math.max(1, Math.round(iconSize / STYLE_OUTLINE_SHARE));
 	}
 
 	/**
