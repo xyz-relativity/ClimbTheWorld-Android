@@ -39,6 +39,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 @RunWith(RobolectricTestRunner.class)
 public class ClimbingGeometryBuilderTest {
@@ -348,6 +350,27 @@ public class ClimbingGeometryBuilderTest {
 	}
 
 	@Test
+	public void cragLabelShowsTheGradesOfItsRoutes() throws Exception {
+		List<MapCoordinate> triangle = Arrays.asList(
+				new MapCoordinate(45, 24),
+				new MapCoordinate(46, 24),
+				new MapCoordinate(45, 25));
+		SortedMap<Integer, Integer> grades = new TreeMap<>();
+		grades.put(12, 3);
+		List<ClimbingGeometryBuilder.GeometrySpec> graded = new ArrayList<>();
+		List<ClimbingGeometryBuilder.GeometrySpec> ungraded = new ArrayList<>();
+		builder.addGeometry(graded, namedCrag(), triangle, 3, false,
+				new HashSet<GeoNode.ClimbingStyle>(), grades, null);
+		builder.addGeometry(ungraded, namedCrag(), triangle, 3, false, null);
+
+		ClimbingGeometryBuilder.GeometrySpec geometry = graded.get(0);
+		// Drawn again once they change, as a filter or a newly mapped route can do.
+		assertNotEquals(ungraded.get(0).getLabelImageId(), geometry.getLabelImageId());
+		assertEquals(grades, geometry.pin(geometry.labelCoordinate).getPinGrades());
+		assertEquals(0, ungraded.get(0).pin(geometry.labelCoordinate).getPinGrades().size());
+	}
+
+	@Test
 	public void onlyAFilteredCountOfNoRouteIsFilteredOut() throws Exception {
 		List<MapCoordinate> triangle = Arrays.asList(
 				new MapCoordinate(45, 24),
@@ -615,7 +638,8 @@ public class ClimbingGeometryBuilderTest {
 	public void zoomLevelsAreWhereTheGeometriesAndTheirLabelsComeAndGo() {
 		ClimbingGeometryBuilder.GeometrySpec capped = new ClimbingGeometryBuilder.GeometrySpec(
 				"capped", Arrays.asList(new MapCoordinate(45, 24), new MapCoordinate(46, 24)),
-				false, 0, 0, 12, 16, null, null, 0, false, Collections.emptyList(), 0, null, null);
+				false, 0, 0, 12, 16, null, null, 0, false, Collections.emptyList(),
+				Collections.emptySortedMap(), 0, null, null);
 		Set<Float> levels = ClimbingGeometryBuilder.zoomLevels(Arrays.asList(
 				geometry(MapZoomLevels.AREA_MIN, MapZoomLevels.CRAG_MIN, "Area", 3),
 				geometry(MapZoomLevels.CRAG_MIN, 0, "Crag", 2),
@@ -636,6 +660,6 @@ public class ClimbingGeometryBuilderTest {
 				new MapCoordinate(46, 24),
 				new MapCoordinate(45, 25)), true, 0, 0, minZoom, 0,
 				new MapCoordinate(45.5, 24.5), name, elementCount, false, Collections.emptyList(),
-				labelMaxZoom, null, null);
+				Collections.emptySortedMap(), labelMaxZoom, null, null);
 	}
 }

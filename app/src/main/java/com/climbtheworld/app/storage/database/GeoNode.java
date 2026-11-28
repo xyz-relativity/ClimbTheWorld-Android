@@ -13,12 +13,14 @@ import org.json.JSONObject;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.TreeSet;
 
 /**
@@ -35,6 +37,9 @@ public class GeoNode implements Comparable {
 	// ClimbingRouteCounter.pinStyles; null for any other pin, which shows its own, see
 	// getPinStyles.
 	public List<ClimbingStyle> pinStyles;
+	// The route count per grade index a crag's or area's pin shows as grade spokes, see
+	// ClimbingRouteCounter.pinGrades; null for any other pin, which has none, see getPinGrades.
+	public SortedMap<Integer, Integer> pinGrades;
 	public JSONObject jsonNodeInfo;
 	//This are kept as variables since they are accessed often during AR rendering.
 	public double decimalLatitude = 0;
@@ -224,6 +229,14 @@ public class GeoNode implements Comparable {
 	 */
 	public List<ClimbingStyle> getPinStyles() {
 		return pinStyles != null ? pinStyles : getClimbingStyles();
+	}
+
+	/**
+	 * The route count per grade index the pin shows as grade spokes, easiest first: those of a
+	 * crag's or area's routes, see pinGrades; none for any other pin.
+	 */
+	public SortedMap<Integer, Integer> getPinGrades() {
+		return pinGrades != null ? pinGrades : Collections.emptySortedMap();
 	}
 
 	/**
