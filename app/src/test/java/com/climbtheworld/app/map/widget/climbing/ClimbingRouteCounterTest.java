@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 
 @RunWith(RobolectricTestRunner.class)
@@ -451,6 +452,84 @@ public class ClimbingRouteCounterTest {
 
 		assertEquals("1", pin.getKey(ClimbingTags.KEY_ROUTES));
 		assertTrue(pin.getPinStyles().isEmpty());
+	}
+
+	@Test
+	public void cragPinShowsTheGradesOfItsRoutesEachCountedOnce() throws JSONException {
+		String easy = GradeSystem.uiaa.getGrade(5);
+		String hard = GradeSystem.uiaa.getGrade(20);
+		int easyIndex = GradeSystem.uiaa.indexOf(easy);
+		int hardIndex = GradeSystem.uiaa.indexOf(hard);
+		// Two styles, one route.
+		addNode(10, route("climbing:sport", "yes", "climbing:trad", "yes",
+				"climbing:grade:uiaa", hard));
+		addNode(11, route("climbing:grade:uiaa", hard));
+		addNode(12, route("climbing:sport", "yes", "climbing:grade:uiaa", easy));
+		// No grade, no spoke.
+		addNode(13, route("climbing:sport", "yes"));
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("node", 10, "node", 11, "node", 12, "node", 13));
+		crag.osmNodes = Arrays.asList(10L, 11L, 12L, 13L);
+
+		GeoNode pin = counter.pin(crag, new MapCoordinate(45, 24));
+
+		assertEquals(Arrays.asList(easyIndex, hardIndex),
+				new ArrayList<>(pin.getPinGrades().keySet()));
+		assertEquals(Integer.valueOf(1), pin.getPinGrades().get(easyIndex));
+		assertEquals(Integer.valueOf(2), pin.getPinGrades().get(hardIndex));
+		assertEquals(pin.getPinGrades(), DataManager.toDisplayableNode(crag, counter)
+				.getGeoNode().getPinGrades());
+		// A pin of no counted route has none.
+		assertTrue(DataManager.toDisplayableNode(crag).getGeoNode().getPinGrades().isEmpty());
+	}
+
+	@Test
+	public void filteredCragPinShowsOnlyTheGradesOfTheMatchingRoutes() throws JSONException {
+		String easy = GradeSystem.uiaa.getGrade(5);
+		String hard = GradeSystem.uiaa.getGrade(20);
+		int easyIndex = GradeSystem.uiaa.indexOf(easy);
+		addNode(10, route("climbing:sport", "yes", "climbing:grade:uiaa", easy));
+		addNode(11, route("climbing:trad", "yes", "climbing:grade:uiaa", hard));
+		addNode(12, route("climbing:trad", "yes", "climbing:grade:uiaa", easy));
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("node", 10, "node", 11, "node", 12));
+		crag.osmNodes = Arrays.asList(10L, 11L, 12L);
+
+		GeoNode pin = sportOnly().pin(crag, new MapCoordinate(45, 24));
+
+		// Neither trad route: the pin counts only the sport one.
+		assertEquals(Collections.singletonMap(easyIndex, 1), pin.getPinGrades());
+		assertEquals(pin.getPinGrades(), DataManager.toDisplayableNode(crag, sportOnly())
+				.getGeoNode().getPinGrades());
+	}
+
+	@Test
+	public void filteredCragPinOfNoMatchingRouteKeepsAllItsGrades() throws JSONException {
+		String grade = GradeSystem.uiaa.getGrade(20);
+		addNode(10, route("climbing:trad", "yes", "climbing:grade:uiaa", grade));
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("node", 10));
+		crag.osmNodes = Collections.singletonList(10L);
+
+		// Left out by the filter, it keeps its look, as it keeps its styles.
+		GeoNode pin = sportOnly().pin(crag, new MapCoordinate(45, 24));
+
+		assertEquals("0", pin.getKey(ClimbingTags.KEY_ROUTES));
+		assertEquals(Collections.singletonMap(GradeSystem.uiaa.indexOf(grade), 1),
+				pin.getPinGrades());
+	}
+
+	@Test
+	public void pinGradesKeyTellsTheGradesAndTheirCountsApart() {
+		SortedMap<Integer, Integer> grades = new TreeMap<>();
+		assertEquals("", ClimbingRouteCounter.pinGradesKey(grades));
+		grades.put(3, 12);
+		grades.put(31, 2);
+		String key = ClimbingRouteCounter.pinGradesKey(grades);
+		grades.put(3, 1);
+		grades.put(312, 2);
+		grades.remove(31);
+		assertFalse(key.equals(ClimbingRouteCounter.pinGradesKey(grades)));
 	}
 
 	@Test

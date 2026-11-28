@@ -21,11 +21,13 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.function.Function;
 
 public class DataManager {
@@ -221,7 +223,7 @@ public class DataManager {
 	/** The collection's pin without a route count of its own; see ClimbingRouteCounter.pin. */
 	public static DisplayableGeoNode toDisplayableNode(OsmCollectionEntity collection) {
 		return toDisplayableNode(collection, 0, false,
-				GeoNode.getClimbingStyles(collection.getTags()));
+				GeoNode.getClimbingStyles(collection.getTags()), Collections.emptySortedMap());
 	}
 
 	/** The collection's pin, with its routes counted; see ClimbingRouteCounter.pin. */
@@ -231,29 +233,31 @@ public class DataManager {
 	}
 
 	/**
-	 * The collection's pin showing the count and the styles of its routes; see
+	 * The collection's pin showing the count, the styles and the grades of its routes; see
 	 * ClimbingRouteCounter.pin.
 	 */
 	public static DisplayableGeoNode toDisplayableNode(OsmCollectionEntity collection,
 	                                                   ClimbingRouteCounter.RouteSummary routes) {
 		return toDisplayableNode(collection, routes.getMatchingRouteCount(), routes.isFiltered(),
-				ClimbingRouteCounter.pinStyles(collection, routes));
+				ClimbingRouteCounter.pinStyles(collection, routes),
+				ClimbingRouteCounter.pinGrades(routes));
 	}
 
 	/**
-	 * The collection's pin showing the route count and the styles, see
+	 * The collection's pin showing the route count, the styles and the grades, see
 	 * ClimbingRouteCounter.pin, placed at the center Overpass gave it, or else in the middle of
 	 * its bounding box.
 	 */
 	private static DisplayableGeoNode toDisplayableNode(OsmCollectionEntity collection,
 	                                                    int routeCount, boolean filtered,
-	                                                    Collection<GeoNode.ClimbingStyle> pinStyles) {
+	                                                    Collection<GeoNode.ClimbingStyle> pinStyles,
+	                                                    SortedMap<Integer, Integer> pinGrades) {
 		JSONObject center = collection.jsonNodeInfo.optJSONObject("center");
 		MapCoordinate location = center != null
 				? new MapCoordinate(center.optDouble("lat"), center.optDouble("lon"))
 				: collectionCenter(collection);
 		return new DisplayableGeoNode(ClimbingRouteCounter.pin(collection, location, routeCount,
-				filtered, pinStyles));
+				filtered, pinStyles, pinGrades));
 	}
 
 	public static MapCoordinate collectionCenter(OsmCollectionEntity collection) {

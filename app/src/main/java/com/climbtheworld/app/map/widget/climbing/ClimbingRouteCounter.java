@@ -63,6 +63,10 @@ public final class ClimbingRouteCounter {
 		private final Map<GeoNode.ClimbingStyle, SortedMap<Integer, Integer>>
 				matchingStyleGradeCounts;
 		private final SortedMap<Integer, Integer> matchingUnstyledGradeCounts;
+		// Route count per grade index, each route once whatever its styles, unknown grades left
+		// out; then the same of the routes matching the route filter. See pinGrades.
+		private final SortedMap<Integer, Integer> gradeCounts;
+		private final SortedMap<Integer, Integer> matchingGradeCounts;
 		private final double minLength;
 		private final double maxLength;
 		private final int minGrade;
@@ -77,6 +81,8 @@ public final class ClimbingRouteCounter {
 		                     Map<GeoNode.ClimbingStyle, SortedMap<Integer, Integer>>
 				                     matchingStyleGradeCounts,
 		                     SortedMap<Integer, Integer> matchingUnstyledGradeCounts,
+		                     SortedMap<Integer, Integer> gradeCounts,
+		                     SortedMap<Integer, Integer> matchingGradeCounts,
 		                     double minLength, double maxLength, int minGrade, int maxGrade,
 		                     List<String> routeNames) {
 			this.routeCount = routeCount;
@@ -89,6 +95,8 @@ public final class ClimbingRouteCounter {
 			this.matchingStyleGradeCounts = Collections.unmodifiableMap(matchingStyleGradeCounts);
 			this.matchingUnstyledGradeCounts =
 					Collections.unmodifiableSortedMap(matchingUnstyledGradeCounts);
+			this.gradeCounts = Collections.unmodifiableSortedMap(gradeCounts);
+			this.matchingGradeCounts = Collections.unmodifiableSortedMap(matchingGradeCounts);
 			this.minLength = minLength;
 			this.maxLength = maxLength;
 			this.minGrade = minGrade;
@@ -252,6 +260,8 @@ public final class ClimbingRouteCounter {
 				matchingStyleGradeCounts = new EnumMap<>(GeoNode.ClimbingStyle.class);
 		private final SortedMap<Integer, Integer> matchingUnstyledGradeCounts =
 				new TreeMap<>(GRADE_ORDER);
+		private final SortedMap<Integer, Integer> gradeCounts = new TreeMap<>();
+		private final SortedMap<Integer, Integer> matchingGradeCounts = new TreeMap<>();
 		private double minLength = Double.NaN;
 		private double maxLength = Double.NaN;
 		private int minGrade = UNKNOWN_GRADE;
@@ -283,6 +293,10 @@ public final class ClimbingRouteCounter {
 			if (grade != UNKNOWN_GRADE) {
 				minGrade = minGrade == UNKNOWN_GRADE ? grade : Math.min(minGrade, grade);
 				maxGrade = Math.max(maxGrade, grade);
+				increment(gradeCounts, grade);
+				if (matches) {
+					increment(matchingGradeCounts, grade);
+				}
 			}
 			List<GeoNode.ClimbingStyle> styles = GeoNode.getClimbingStyles(tags);
 			if (styles.isEmpty()) {
@@ -321,8 +335,8 @@ public final class ClimbingRouteCounter {
 			return new RouteSummary(routeCount, matchingRouteCount,
 					routeFilter != null && routeCount > 0, styleCounts, styleGradeCounts,
 					unstyledGradeCounts, matchingStyleCounts, matchingStyleGradeCounts,
-					matchingUnstyledGradeCounts, minLength, maxLength, minGrade, maxGrade,
-					routeNames);
+					matchingUnstyledGradeCounts, gradeCounts, matchingGradeCounts, minLength,
+					maxLength, minGrade, maxGrade, routeNames);
 		}
 	}
 
@@ -390,9 +404,10 @@ public final class ClimbingRouteCounter {
 	/**
 	 * A copy of the collection as its pin draws it, placed at the location. A crag's or area's
 	 * pin shows the count of its mapped routes, or without any its own climbing:routes tag; the
-	 * copy keeps the count out of the collection's tags. A crag's style block shows the styles
-	 * worked out with its routes, see pinStyles. The map, the A.R. view, the dialogs and the
-	 * lists all draw collections through it.
+	 * copy keeps the count out of the collection's tags. A crag's or area's style block shows the
+	 * styles worked out with its routes, see pinStyles, and its grade spokes the grades of its
+	 * routes, see pinGrades. The map, the A.R. view, the dialogs and the lists all draw
+	 * collections through it.
 	 */
 	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
 	                          int routeCount) {
@@ -417,6 +432,17 @@ public final class ClimbingRouteCounter {
 	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
 	                          int routeCount, boolean filtered,
 	                          Collection<GeoNode.ClimbingStyle> pinStyles) {
+		return pin(collection, location, routeCount, filtered, pinStyles,
+				Collections.emptySortedMap());
+	}
+
+	/**
+	 * @param pinGrades the route count per grade index its grade spokes show, see pinGrades
+	 */
+	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
+	                          int routeCount, boolean filtered,
+	                          Collection<GeoNode.ClimbingStyle> pinStyles,
+	                          SortedMap<Integer, Integer> pinGrades) {
 		GeoNode result;
 		try {
 			result = new GeoNode(new JSONObject(collection.jsonNodeInfo.toString()));
@@ -430,14 +456,18 @@ public final class ClimbingRouteCounter {
 		}
 		result.routeCountFiltered = filtered;
 		result.pinStyles = StyleGrid.sorted(pinStyles);
+		result.pinGrades = pinGrades;
 		return result;
 	}
 
-	/** The collection's pin with the count and the styles it shows, see the static pin. */
+	/**
+	 * The collection's pin with the count, the styles and the grades it shows, see the static
+	 * pin.
+	 */
 	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
 	                          RouteSummary routes) {
 		return pin(collection, location, routes.getMatchingRouteCount(), routes.isFiltered(),
-				pinStyles(collection, routes));
+				pinStyles(collection, routes), pinGrades(routes));
 	}
 
 	/**
@@ -456,6 +486,30 @@ public final class ClimbingRouteCounter {
 				new TreeSet<>(GeoNode.getClimbingStyles(collection.getTags()));
 		result.addAll(routes.getStyleCounts().keySet());
 		return StyleGrid.sorted(result);
+	}
+
+	/**
+	 * The route count per grade index the grade spokes of a crag's or area's pin show, easiest
+	 * first, each route once whatever its styles, the routes of no known grade left out: while a
+	 * display filter is on, of the routes that match it, as the pin counts only them; else of
+	 * them all. One the filter leaves no route of keeps them all, as it keeps its styles, see
+	 * pinStyles.
+	 */
+	public static SortedMap<Integer, Integer> pinGrades(RouteSummary routes) {
+		return routes.isFiltered() && routes.getMatchingRouteCount() > 0
+				? routes.matchingGradeCounts : routes.gradeCounts;
+	}
+
+	/**
+	 * The grades a pin shows as text, for the keys of what is drawn from them, see pinGrades:
+	 * empty without any.
+	 */
+	public static String pinGradesKey(Map<Integer, Integer> pinGrades) {
+		StringBuilder result = new StringBuilder();
+		for (Map.Entry<Integer, Integer> grade : pinGrades.entrySet()) {
+			result.append(grade.getKey()).append('x').append(grade.getValue()).append('_');
+		}
+		return result.toString();
 	}
 
 	/** The collection's pin at the location, with its routes counted; see the static pin. */

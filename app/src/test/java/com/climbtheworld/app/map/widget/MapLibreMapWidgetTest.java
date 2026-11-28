@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 @RunWith(RobolectricTestRunner.class)
 public class MapLibreMapWidgetTest {
@@ -114,6 +115,18 @@ public class MapLibreMapWidgetTest {
 
 		assertNotEquals(poiIconKey(crag),
 				MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(styled)));
+	}
+
+	@Test
+	public void newRouteGradesGetANewPin() throws Exception {
+		// The same crag once a route of another grade was mapped in it, or a filter left only
+		// routes of other grades, which the spokes of its pin show.
+		JSONObject crag = new JSONObject().put("sport", "climbing").put("climbing", "crag");
+		GeoNode graded = nodeWithTags(crag);
+		graded.pinGrades = new TreeMap<>(Collections.singletonMap(12, 3));
+
+		assertNotEquals(poiIconKey(crag),
+				MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(graded)));
 	}
 
 	@Test
