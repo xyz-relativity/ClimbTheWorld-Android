@@ -16,20 +16,20 @@
         android:cropToPadding="true"
         android:scaleType="fitXY"
         android:tintMode="multiply"
-        app:srcCompat="@drawable/ic_poi_group" />
+        app:srcCompat="@drawable/ic_poi_info" />
 
-    <!-- Small and right under the top of the inner wall of the big circle, which also holds
-         the name on one or two lines and the route count, see PoiMarkerDrawable; the margin
-         allows for the room the glyph leaves above its drawing. -->
+    <!-- Small and right under the top of the big circle, which also holds the name on one or
+         two lines and the route count, see PoiMarkerDrawable; the margin allows for the room
+         the glyph leaves above its drawing. -->
     <ImageView
         android:id="@+id/imagePinIcon"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
         android:layout_alignParentTop="true"
 
         android:layout_centerHorizontal="true"
         android:layout_gravity="center"
-        android:layout_marginTop="19dp"
+        android:layout_marginTop="2dp"
 
         android:adjustViewBounds="true"
 

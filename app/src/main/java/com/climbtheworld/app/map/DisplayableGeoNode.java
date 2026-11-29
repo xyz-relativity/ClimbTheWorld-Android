@@ -33,6 +33,11 @@ public class DisplayableGeoNode {
 	public static final int LINE_CASING_COLOR = Color.argb(0x80, 0, 0, 0);
 	public static final float LINE_WIDTH_DP = 3;
 	public static final float LINE_CASING_WIDTH_DP = 5;
+	// The ring of the grade chart around a crag's or area's pin, see PoiMarkerDrawable: a medium
+	// grey, which every grade colour stands out from, as see-through as the pin's circles
+	// (ic_poi_info fills them at 0.95), and the thin light lines between its slices.
+	public static final int GRADE_RING_COLOR = Color.argb(0xf2, 0x90, 0x90, 0x90);
+	public static final int GRADE_RING_LINE_COLOR = Color.argb(0xb0, 0xff, 0xff, 0xff);
 	public static final int POI_ICON_ALPHA_VISIBLE = 255;
 	public static final int POI_ICON_ALPHA_HIDDEN = 30;
 	// The same, for a view faded out with a pin the display filters leave out, as the names, rows

@@ -55,6 +55,13 @@ public class PoiMarkerDrawable extends Drawable {
 	private final String lengthLabel;
 	// The room on either side of the pin for its length.
 	private final int lengthMargin;
+	// The room around the pin for the ring of a crag's or area's grades: on either side, and
+	// above. The pin itself is drawn that far in and down.
+	private final int ringMargin;
+	private final int ringTop;
+	// The size of the pin itself, without the room around it.
+	private int pinWidth;
+	private int pinHeight;
 	private Paint lengthPaint;
 	private TextPaint lengthTextPaint;
 	private float lengthTextBaseline;
@@ -104,38 +111,36 @@ public class PoiMarkerDrawable extends Drawable {
 	// it.
 	private final static int ARTIFICIAL_NAME_TOP_OFFSET = Globals.convertDpToPixel(29).intValue();
 
-	// Crag and area pins, on ic_poi_group. The big circle holds, from the top, the type glyph,
-	// the name on one or two lines, and the route count, which stays in its place whatever the
-	// lines of the name. Around it, on the outside, runs the ring of the routes' grades, one
-	// slice for each whole grade, see GradePie, from one side of the second circle to the other. The second circle holds the
-	// style block.
+	// Crag and area pins. The big circle holds, from the top, the type glyph, the name on one or
+	// two lines, and the route count, which stays in its place whatever the lines of the name.
+	// Around it, on the outside, runs the ring of the routes' grades, one slice for each grade,
+	// see GradePie, from one side of the second circle to the other: the drawable is that
+	// much wider and taller than the pin, which keeps the size of the other round pins. The
+	// second circle holds the style block.
 	// The baseline of the first of two lines of the name; a lone line sits half way between the
 	// two.
-	private final static float GROUP_NAME_FIRST_BASELINE = Globals.convertDpToPixel(22.5).floatValue();
+	private final static float GROUP_NAME_FIRST_BASELINE = Globals.convertDpToPixel(22).floatValue();
 	// Each line of the name is as wide as the big circle is where it sits.
-	private final static int GROUP_NAME_SINGLE_MARGIN = Globals.convertDpToPixel(14).intValue();
+	private final static int GROUP_NAME_SINGLE_MARGIN = Globals.convertDpToPixel(7).intValue();
 	private final static int[] GROUP_NAME_HORIZONTAL_MARGIN = new int[]{
-			Globals.convertDpToPixel(18).intValue(), //First line
-			Globals.convertDpToPixel(17).intValue() //Second line
+			Globals.convertDpToPixel(10).intValue(), //First line
+			Globals.convertDpToPixel(9).intValue() //Second line
 	};
-	private final static float GROUP_ROUTE_COUNT_BASELINE = Globals.convertDpToPixel(41.5).floatValue();
+	private final static float GROUP_ROUTE_COUNT_BASELINE = Globals.convertDpToPixel(42.5).floatValue();
 	// Off the outline of the big circle, on each side.
-	private final static float GROUP_ROUTE_COUNT_PADDING = Globals.convertDpToPixel(1.5).floatValue();
+	private final static float GROUP_ROUTE_COUNT_PADDING = Globals.convertDpToPixel(2).floatValue();
 	// Small enough for its corners to stay inside the second circle.
 	private final static float GROUP_STYLE_ICON_SIZE = Globals.convertDpToPixel(9).floatValue();
-	// ic_poi_group geometry: the centres of its big and second circles and the radii of the
-	// second one, in the vector's viewport units, as wide as its outlines; and how far from its
-	// centre the room inside the big circle reaches.
-	private final static float GROUP_BIG_CIRCLE_CENTER_Y = 17.3372f;
-	private final static float GROUP_SECOND_CIRCLE_CENTER_Y = 37.095f;
-	private final static float GROUP_SECOND_CIRCLE_RADIUS_X = 5.4242f;
-	private final static float GROUP_SECOND_CIRCLE_RADIUS_Y = 5.5542f;
-	private final static float GROUP_INNER_RADIUS = Globals.convertDpToPixel(19.6).floatValue();
-	// The ring of the grade chart, around the big circle: its inner edge, under the outline of
-	// the big circle, and its outer edge, under the thin line ic_poi_group draws there, so that
-	// no gap shows.
-	private final static float PIE_INNER_RADIUS = Globals.convertDpToPixel(21.05).floatValue();
-	private final static float PIE_OUTER_RADIUS = Globals.convertDpToPixel(24.05).floatValue();
+	// The room the ring takes around the pin: on each side, and above it.
+	private final static int GROUP_RING_MARGIN = Globals.convertDpToPixel(7.5).intValue();
+	private final static int GROUP_RING_TOP = Globals.convertDpToPixel(8).intValue();
+	// The ring of the grade chart, around the big circle, from its middle: its inner edge, under
+	// the outline of the big circle so that no gap shows, its outer edge, and the thin black
+	// line that closes it there.
+	private final static float PIE_INNER_RADIUS = Globals.convertDpToPixel(24.5).floatValue();
+	private final static float PIE_OUTER_RADIUS = Globals.convertDpToPixel(31.3).floatValue();
+	private final static float PIE_EDGE_RADIUS = Globals.convertDpToPixel(31.6).floatValue();
+	private final static float PIE_EDGE_WIDTH = Globals.convertDpToPixel(0.9).floatValue();
 	// The ring starts at the second circle and comes back to it: from 15 degrees left of the
 	// bottom, clockwise, to 15 degrees right of it, where the middle of the ring meets the
 	// circle. Its two ends go on under the circle, whose outline cuts them.
@@ -145,21 +150,21 @@ public class PoiMarkerDrawable extends Drawable {
 	// A lone route still shows next to a large count: the least share of the ring's width a
 	// slice with routes fills.
 	private final static float PIE_MIN_FILL = 0.3f;
-	// A slice filled nearly whole needs no line at the top of its filling: the ring's edge is
-	// there.
-	private final static float PIE_FULL_FILL = 0.9f;
-	// The thin black lines between two slices and at the top of a slice's filling.
-	private final static float PIE_LINE_WIDTH = Globals.convertDpToPixel(0.5).floatValue();
-	// The band of each grade index, by the whole number of its UIAA grade: a slice of the ring
-	// each.
+	// The thin line between two slices.
+	private final static float PIE_LINE_WIDTH = Globals.convertDpToPixel(0.35).floatValue();
+	// The band of each grade index, a slice of the ring each: every grade its own.
 	private static int[] gradeBands;
 
-	// ic_poi_info geometry, in its vector viewport units; ic_poi_group has the same viewport.
+	// ic_poi_info geometry, in its vector viewport units: the big circle, and the second one, as
+	// wide as their outlines.
 	private final static float PIN_VIEWPORT_WIDTH = 33.86667f;
 	private final static float PIN_VIEWPORT_HEIGHT = 52.916664f;
 	private final static float PIN_BIG_CIRCLE_CENTER_Y = 17.3249f;
 	private final static float PIN_BIG_CIRCLE_RADIUS_X = 16.2727f;
 	private final static float PIN_BIG_CIRCLE_RADIUS_Y = 16.6627f;
+	private final static float PIN_SECOND_CIRCLE_CENTER_Y = 39.5418f;
+	private final static float PIN_SECOND_CIRCLE_RADIUS_X = 5.4242f;
+	private final static float PIN_SECOND_CIRCLE_RADIUS_Y = 5.5542f;
 	private final static int[] NAME_HORIZONTAL_MARGIN = new int[]{
 			Globals.convertDpToPixel(8).intValue(), //First line
 			Globals.convertDpToPixel(24).intValue() //Second line
@@ -239,6 +244,8 @@ public class PoiMarkerDrawable extends Drawable {
 		this.lengthLabel = slim && !routeTop ? RouteLength.label(
 				poi.getGeoNode().getKey(ClimbingTags.KEY_LENGTH), Locale.getDefault()) : null;
 		this.lengthMargin = lengthLabel != null ? LENGTH_MARGIN : 0;
+		this.ringMargin = isGroupIcon() ? GROUP_RING_MARGIN : 0;
+		this.ringTop = isGroupIcon() ? GROUP_RING_TOP : 0;
 
 		// Only the size is needed until the pin is drawn, and prepareForRender works out the
 		// background again, as the alpha, the node or the grade system may change in between.
@@ -264,14 +271,16 @@ public class PoiMarkerDrawable extends Drawable {
 		if (isRendererPrepared) {
 			canvas.save();
 			canvas.translate(offsetX, offsetY);
-			canvas.scale(scale, scale, IntrinsicWidth / 2f,  originalBitmap.getHeight());
+			canvas.scale(scale, scale, IntrinsicWidth / 2f, IntrinsicHeight);
+			// Everything is placed from the top of the pin, under the room for the ring.
+			canvas.translate(0, ringTop);
 			// Under the pin, so that its outline stays whole.
 			drawLength(canvas);
 			drawPie(canvas);
 
 			//draw background
-			drawBitmap(canvas, background, lengthMargin, 0, originalBitmap.getWidth(),
-					originalBitmap.getHeight(), backgroundPaint);
+			drawBitmap(canvas, background, lengthMargin + ringMargin, 0,
+					originalBitmap.getWidth(), originalBitmap.getHeight(), backgroundPaint);
 
 			//draw grade text
 			//outline
@@ -329,7 +338,7 @@ public class PoiMarkerDrawable extends Drawable {
 			AppCompatActivity parent = parentRef.get();
 			if (filterBadge && parent != null) {
 				MarkerUtils.drawFilterBadge(parent, canvas, getFilterBadgeCenterX(),
-						(float) (IntrinsicHeight * (PIN_BIG_CIRCLE_CENTER_Y
+						(float) (pinHeight * (PIN_BIG_CIRCLE_CENTER_Y
 								+ Math.sqrt(0.5) * PIN_BIG_CIRCLE_RADIUS_Y) / PIN_VIEWPORT_HEIGHT),
 						FILTER_BADGE_SIZE, alpha);
 			}
@@ -381,9 +390,10 @@ public class PoiMarkerDrawable extends Drawable {
 		canvas.restore();
 	}
 
-	// The ring around the big circle of a crag's or area's pin: white, cut by thin black lines
-	// in one slice for each whole grade, each filled in the colour of its grades as far as it
-	// has routes, see GradePie. The pin, drawn over it, gives it its edges.
+	// The ring around the big circle of a crag's or area's pin: grey, so that every grade colour
+	// stands out from it, cut by thin light lines in one slice for each grade, each filled in
+	// the colour of its grade as far as it has routes, see GradePie, and closed by a thin black
+	// line on its outside. The pin, drawn over it, gives it its inner edge and its two ends.
 	private void drawPie(Canvas canvas) {
 		if (piePaint == null || pieClip == null) {
 			// Only crags and areas have one.
@@ -393,8 +403,7 @@ public class PoiMarkerDrawable extends Drawable {
 		canvas.clipOutPath(pieClip);
 		float width = PIE_OUTER_RADIUS - PIE_INNER_RADIUS;
 		// The empty ring, its two ends going on under the second circle.
-		piePaint.setColor(Color.WHITE);
-		piePaint.setAlpha(alpha);
+		setPieColor(DisplayableGeoNode.GRADE_RING_COLOR);
 		drawPieArc(canvas, PIE_INNER_RADIUS, PIE_OUTER_RADIUS,
 				PIE_START_DEGREES - PIE_UNDERLAP_DEGREES,
 				PIE_SWEEP_DEGREES + 2 * PIE_UNDERLAP_DEGREES);
@@ -403,37 +412,37 @@ public class PoiMarkerDrawable extends Drawable {
 			if (slice.fill() <= 0) {
 				continue;
 			}
-			piePaint.setColor(Globals.gradeToColorState(slice.grade()).getDefaultColor());
-			piePaint.setAlpha(alpha);
+			setPieColor(Globals.gradeToColorState(slice.grade()).getDefaultColor());
 			// The first and the last go on under the second circle, as the ring.
 			float before = index == 0 ? PIE_UNDERLAP_DEGREES : 0;
 			float after = index + 1 == pieSlices.size() ? PIE_UNDERLAP_DEGREES : 0;
 			drawPieArc(canvas, PIE_INNER_RADIUS, PIE_INNER_RADIUS + slice.fill() * width,
 					slice.startDegrees() - before, slice.sweepDegrees() + before + after);
 		}
-		piePaint.setColor(Color.BLACK);
-		piePaint.setAlpha(alpha);
-		for (int index = 0; index < pieSlices.size(); index++) {
-			GradePie.Slice slice = pieSlices.get(index);
-			if (slice.fill() > 0 && slice.fill() < PIE_FULL_FILL) {
-				// The top of the filling.
-				float top = PIE_INNER_RADIUS + slice.fill() * width;
-				drawPieArc(canvas, top - PIE_LINE_WIDTH / 2, top + PIE_LINE_WIDTH / 2,
-						slice.startDegrees(), slice.sweepDegrees());
-			}
-			if (index > 0) {
-				// Between this slice and the one before.
-				piePaint.setStrokeWidth(PIE_LINE_WIDTH);
-				double angle = Math.toRadians(slice.startDegrees());
-				float directionX = (float) Math.cos(angle);
-				float directionY = (float) Math.sin(angle);
-				canvas.drawLine(centerX + directionX * PIE_INNER_RADIUS,
-						pieCenterY + directionY * PIE_INNER_RADIUS,
-						centerX + directionX * PIE_OUTER_RADIUS,
-						pieCenterY + directionY * PIE_OUTER_RADIUS, piePaint);
-			}
+		// Between each slice and the one before.
+		setPieColor(DisplayableGeoNode.GRADE_RING_LINE_COLOR);
+		piePaint.setStrokeWidth(PIE_LINE_WIDTH);
+		for (int index = 1; index < pieSlices.size(); index++) {
+			double angle = Math.toRadians(pieSlices.get(index).startDegrees());
+			float directionX = (float) Math.cos(angle);
+			float directionY = (float) Math.sin(angle);
+			canvas.drawLine(centerX + directionX * PIE_INNER_RADIUS,
+					pieCenterY + directionY * PIE_INNER_RADIUS,
+					centerX + directionX * PIE_OUTER_RADIUS,
+					pieCenterY + directionY * PIE_OUTER_RADIUS, piePaint);
 		}
+		// The outer edge of the ring.
+		setPieColor(Color.BLACK);
+		drawPieArc(canvas, PIE_EDGE_RADIUS - PIE_EDGE_WIDTH / 2,
+				PIE_EDGE_RADIUS + PIE_EDGE_WIDTH / 2, PIE_START_DEGREES - PIE_UNDERLAP_DEGREES,
+				PIE_SWEEP_DEGREES + 2 * PIE_UNDERLAP_DEGREES);
 		canvas.restore();
+	}
+
+	// The colour as see-through as it is itself, and as the pin.
+	private void setPieColor(int color) {
+		piePaint.setColor(color);
+		piePaint.setAlpha(Color.alpha(color) * alpha / 255);
 	}
 
 	// The piece of the ring between the two radii, over the angles, in the paint's colour.
@@ -522,7 +531,7 @@ public class PoiMarkerDrawable extends Drawable {
 
 	// The second circle holds the style block of a crag's or area's pin.
 	private float getSecondCircleCenterY() {
-		return IntrinsicHeight * GROUP_SECOND_CIRCLE_CENTER_Y / PIN_VIEWPORT_HEIGHT;
+		return pinHeight * PIN_SECOND_CIRCLE_CENTER_Y / PIN_VIEWPORT_HEIGHT;
 	}
 
 	private float getStyleIconSize() {
@@ -531,27 +540,28 @@ public class PoiMarkerDrawable extends Drawable {
 
 	// On the bottom right of the big circle, half way between its right and its bottom.
 	private float getFilterBadgeCenterX() {
-		return (float) (centerX + Math.sqrt(0.5) * IntrinsicWidth * PIN_BIG_CIRCLE_RADIUS_X
+		return (float) (centerX + Math.sqrt(0.5) * pinWidth * PIN_BIG_CIRCLE_RADIUS_X
 				/ PIN_VIEWPORT_WIDTH);
 	}
 
-	// At the bottom of the room inside the big circle, whatever the lines of the name.
+	// At the bottom of the big circle, whatever the lines of the name.
 	private float getRouteCountBaseline() {
 		return GROUP_ROUTE_COUNT_BASELINE;
 	}
 
-	// The middle of the big circle of a crag's or area's pin.
-	private float getGroupBigCircleCenterY() {
-		return IntrinsicHeight * GROUP_BIG_CIRCLE_CENTER_Y / PIN_VIEWPORT_HEIGHT;
+	// The middle of the big circle.
+	private float getBigCircleCenterY() {
+		return pinHeight * PIN_BIG_CIRCLE_CENTER_Y / PIN_VIEWPORT_HEIGHT;
 	}
 
-	// How wide the route count may be: the room inside the big circle at the bottom of the
-	// count, where it is the narrowest, and no further than the filter badge next to it.
+	// How wide the route count may be: the big circle at the bottom of the count, where it is
+	// the narrowest, and no further than the filter badge next to it.
 	private float getRouteCountWidth() {
+		float radiusX = pinWidth * PIN_BIG_CIRCLE_RADIUS_X / PIN_VIEWPORT_WIDTH;
 		// Digits stand on the baseline.
-		float offsetY = GROUP_ROUTE_COUNT_BASELINE - getGroupBigCircleCenterY();
-		float halfWidth = (float) Math.sqrt(Math.max(0,
-				GROUP_INNER_RADIUS * GROUP_INNER_RADIUS - offsetY * offsetY))
+		float offsetY = (GROUP_ROUTE_COUNT_BASELINE - getBigCircleCenterY())
+				/ (pinHeight * PIN_BIG_CIRCLE_RADIUS_Y / PIN_VIEWPORT_HEIGHT);
+		float halfWidth = (float) (radiusX * Math.sqrt(Math.max(0, 1 - offsetY * offsetY)))
 				- GROUP_ROUTE_COUNT_PADDING;
 		if (filterBadge) {
 			halfWidth = Math.min(halfWidth,
@@ -568,12 +578,12 @@ public class PoiMarkerDrawable extends Drawable {
 		piePaint.setAntiAlias(true);
 		piePaint.setStyle(Paint.Style.STROKE);
 		piePaint.setStrokeCap(Paint.Cap.BUTT);
-		pieCenterY = getGroupBigCircleCenterY();
+		pieCenterY = getBigCircleCenterY();
 		// The ring stops under the outline of the second circle, half way across its outer half.
 		float secondCenterY = getSecondCircleCenterY();
-		float secondRadiusX = IntrinsicWidth * (GROUP_SECOND_CIRCLE_RADIUS_X + 0.25f)
+		float secondRadiusX = pinWidth * (PIN_SECOND_CIRCLE_RADIUS_X + 0.25f)
 				/ PIN_VIEWPORT_WIDTH;
-		float secondRadiusY = IntrinsicHeight * (GROUP_SECOND_CIRCLE_RADIUS_Y + 0.25f)
+		float secondRadiusY = pinHeight * (PIN_SECOND_CIRCLE_RADIUS_Y + 0.25f)
 				/ PIN_VIEWPORT_HEIGHT;
 		pieClip = new Path();
 		pieClip.addOval(new RectF(centerX - secondRadiusX, secondCenterY - secondRadiusY,
@@ -585,11 +595,13 @@ public class PoiMarkerDrawable extends Drawable {
 	// Worked out once: the grade table does not change.
 	private static synchronized int[] getGradeBands() {
 		if (gradeBands == null) {
-			String[] names = new String[GradeSystem.maxGrades];
-			for (int grade = 0; grade < names.length; grade++) {
-				names[grade] = GradeSystem.uiaa.getGrade(grade);
+			// Every grade a slice of its own; GradePie.bands would give one to each whole
+			// grade instead.
+			int[] bands = new int[GradeSystem.maxGrades];
+			for (int grade = 0; grade < bands.length; grade++) {
+				bands[grade] = grade;
 			}
-			gradeBands = GradePie.bands(names);
+			gradeBands = bands;
 		}
 		return gradeBands;
 	}
@@ -717,8 +729,10 @@ public class PoiMarkerDrawable extends Drawable {
 		}
 
 		Drawable drawable = getBackgroundIcon(parent, poi, 1);
-		this.IntrinsicWidth = drawable.getIntrinsicWidth() + 2 * lengthMargin;
-		this.IntrinsicHeight = drawable.getIntrinsicHeight();
+		this.pinWidth = drawable.getIntrinsicWidth();
+		this.pinHeight = drawable.getIntrinsicHeight();
+		this.IntrinsicWidth = pinWidth + 2 * lengthMargin + 2 * ringMargin;
+		this.IntrinsicHeight = pinHeight + ringTop;
 		this.originalBitmap = ((BitmapDrawable) drawable).getBitmap();
 		this.centerX = IntrinsicWidth / 2;
 	}
@@ -757,14 +771,14 @@ public class PoiMarkerDrawable extends Drawable {
 						SLIM_NAME_BOTTOM - SLIM_NAME_TOP, TextUtils.TruncateAt.END).toString());
 			}
 		} else if (isGroupIcon() && nameTextPaint.measureText(name)
-				<= IntrinsicWidth - GROUP_NAME_SINGLE_MARGIN) {
+				<= pinWidth - GROUP_NAME_SINGLE_MARGIN) {
 			// A lone line sits where the big circle is widest.
 			if (!name.isEmpty()) {
 				nameSplit.add(name);
 			}
 		} else if (!name.isEmpty()) {
 			int[] margins = isGroupIcon() ? GROUP_NAME_HORIZONTAL_MARGIN : NAME_HORIZONTAL_MARGIN;
-			int breakPos = nameTextPaint.breakText(name, true, IntrinsicWidth - margins[0], null);
+			int breakPos = nameTextPaint.breakText(name, true, pinWidth - margins[0], null);
 			if (breakPos < name.length()) {
 				String line1 = name.substring(0, breakPos).trim();
 				int spaceIndex = line1.lastIndexOf("-");
@@ -783,7 +797,7 @@ public class PoiMarkerDrawable extends Drawable {
 				}
 
 				String line2 = name.substring(breakPos).trim();
-				breakPos = nameTextPaint.breakText(line2, true, IntrinsicWidth - margins[1], null);
+				breakPos = nameTextPaint.breakText(line2, true, pinWidth - margins[1], null);
 				if (breakPos < line2.length()) {
 					nameSplit.add(line2.substring(0, Math.max(breakPos - 3, 0)).trim() + "...");
 				} else {
@@ -810,7 +824,7 @@ public class PoiMarkerDrawable extends Drawable {
 		this.gradeTextPaint.setTextAlign(Paint.Align.CENTER);
 		this.gradeTextPaint.setLinearText(true);
 		this.gradeTextPaint.getTextBounds(gradeString, 0, gradeString.length(), rect);
-		float maxWidth = slim ? SLIM_GRADE_MAX_WIDTH : IntrinsicWidth - GRADE_HORIZONTAL_MARGIN;
+		float maxWidth = slim ? SLIM_GRADE_MAX_WIDTH : pinWidth - GRADE_HORIZONTAL_MARGIN;
 		float sizeW = Math.round(maxWidth) * GRADE_FONT_SIZE / (float) (rect.width());
 		this.gradeTextPaint.setTextSize(Math.min(sizeW, GRADE_FONT_SIZE));
 
