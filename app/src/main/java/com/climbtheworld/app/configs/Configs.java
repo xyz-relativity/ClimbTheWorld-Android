@@ -301,6 +301,10 @@ public class Configs {
 				"visibleRoutesDistanceLimit", 2500, 0, 5000),
 		usedGradeSystem(R.string.ui_grade_system, R.string.ui_grade_system_description,
 				"uiGradeSystem", UIConstants.STANDARD_SYSTEM.name()),
+		// The ring of the routes' grades around the pins of crags and areas, see
+		// ClimbingRouteCounter.pinGrades.
+		showGradeHalo(R.string.show_grade_halo, R.string.show_grade_halo_description,
+				"showGradeHalo", true),
 
 		converterGradeSystem(-1, -1, "converterGradeSystem",
 				UIConstants.STANDARD_SYSTEM.getMainKey()),

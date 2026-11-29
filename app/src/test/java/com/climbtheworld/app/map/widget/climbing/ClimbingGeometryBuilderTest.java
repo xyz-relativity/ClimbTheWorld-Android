@@ -368,6 +368,15 @@ public class ClimbingGeometryBuilderTest {
 		assertNotEquals(ungraded.get(0).getLabelImageId(), geometry.getLabelImageId());
 		assertEquals(grades, geometry.pin(geometry.labelCoordinate).getPinGrades());
 		assertEquals(0, ungraded.get(0).pin(geometry.labelCoordinate).getPinGrades().size());
+
+		// Without the grade halo, as the user's settings may have it: another pin again.
+		List<ClimbingGeometryBuilder.GeometrySpec> noHalo = new ArrayList<>();
+		builder.addGeometry(noHalo, namedCrag(), triangle, 3, false,
+				new HashSet<GeoNode.ClimbingStyle>(), null, null);
+		assertNotEquals(ungraded.get(0).getLabelImageId(), noHalo.get(0).getLabelImageId());
+		assertNotEquals(geometry.getLabelImageId(), noHalo.get(0).getLabelImageId());
+		assertFalse(noHalo.get(0).pin(geometry.labelCoordinate).hasGradeHalo());
+		assertTrue(ungraded.get(0).pin(geometry.labelCoordinate).hasGradeHalo());
 	}
 
 	@Test

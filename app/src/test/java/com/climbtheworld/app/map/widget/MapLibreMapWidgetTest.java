@@ -127,6 +127,13 @@ public class MapLibreMapWidgetTest {
 
 		assertNotEquals(poiIconKey(crag),
 				MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(graded)));
+
+		// And another once it has the grade halo, even empty, as when the user's settings turn
+		// the halo on.
+		GeoNode ungraded = nodeWithTags(crag);
+		ungraded.pinGrades = new TreeMap<>();
+		assertNotEquals(poiIconKey(crag),
+				MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(ungraded)));
 	}
 
 	@Test

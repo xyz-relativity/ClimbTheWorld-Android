@@ -67,6 +67,7 @@ public class SettingsActivity extends AppCompatActivity
 
 		dropdown.setSelection(GradeSystem.fromString(configs.getString(Configs.ConfigKey.usedGradeSystem)).ordinal(), false);
 		dropdown.setOnItemSelectedListener(filter);
+		ConfigFragment.addSwitch(findViewById(R.id.linerLayoutGradingSettings), this, Configs.ConfigKey.showGradeHalo);
 	}
 
 	@Override
@@ -103,6 +104,10 @@ public class SettingsActivity extends AppCompatActivity
 
 		if (buttonView.getId() == Configs.ConfigKey.useMobileDataForRoutes.stringId) {
 			configs.setBoolean(Configs.ConfigKey.useMobileDataForRoutes, isChecked);
+		}
+
+		if (buttonView.getId() == Configs.ConfigKey.showGradeHalo.stringId) {
+			configs.setBoolean(Configs.ConfigKey.showGradeHalo, isChecked);
 		}
 	}
 }

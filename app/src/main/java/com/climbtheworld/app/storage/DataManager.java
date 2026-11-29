@@ -21,7 +21,6 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -223,7 +222,7 @@ public class DataManager {
 	/** The collection's pin without a route count of its own; see ClimbingRouteCounter.pin. */
 	public static DisplayableGeoNode toDisplayableNode(OsmCollectionEntity collection) {
 		return toDisplayableNode(collection, 0, false,
-				GeoNode.getClimbingStyles(collection.getTags()), Collections.emptySortedMap());
+				GeoNode.getClimbingStyles(collection.getTags()), null);
 	}
 
 	/** The collection's pin, with its routes counted; see ClimbingRouteCounter.pin. */

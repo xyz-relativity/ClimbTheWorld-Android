@@ -1,5 +1,5 @@
-- Ask your walkie-talkie buddies to update too: a new callsign only reaches phones on this version.
-- Fix the walkie-talkie cutting the app off the internet while a buddy was connected.
-- Smoother A.R. view, much faster search, and new data shown as soon as a download finishes.
-- Ask before dropping unsaved changes in the editors, and hold off editing while a download runs.
-- Fix numbers with a decimal comma in the unit converter and on the Environment screen.
+- Bookmark areas, crags and routes, list them in My Log Book & Bookmarks, and show only them with a display filter.
+- New crag and area pins, with a halo of their routes' grades, which the settings can turn off.
+- Fade out what the display filters leave out in the info and lists, and the crags with no matching route on the map.
+- Shaded relief on the default map, and the elevation back in the info, estimated from the terrain when not mapped.
+- Settings grouped by part of the app.

@@ -285,6 +285,8 @@
     <string name="ui_grade_system">Système de cotation</string>
     <!-- Settings -->
     <string name="ui_grade_system_description">Système de cotation utilisé pour afficher les cotations d’escalade.</string>
+    <string name="show_grade_halo">Afficher le halo des cotations</string>
+    <string name="show_grade_halo_description">Afficher les cotations des voies d’un secteur ou d’un site en halo autour de son repère.</string>
     <string name="device_settings">Appareil</string>
     <string name="keep_screen_on">Garder l’écran allumé</string>
     <string name="keep_screen_on_description">Empêche l’écran de s’éteindre.</string>

@@ -6,8 +6,9 @@ import java.util.Map;
 
 /**
  * The grade chart of a crag's or area's pin: a ring around the pin's big circle, cut in equal
- * slices, one for each whole grade of the scale with its minus and plus, see {@link #bands},
- * whatever the routes, so that a grade is always at the same place. A slice with no route stays
+ * slices, one for each band of grades of the scale, whatever the routes, so that a grade is
+ * always at the same place. The pin gives every grade a band of its own; {@link #bands} makes
+ * one of each whole grade with its minus and plus instead. A slice with no route stays
  * empty, and one with routes is filled, in the colour of its grades, from the big circle
  * outwards, as far as its count against the largest count of the pin, so every pin uses its
  * room, the total being the count the pin shows. The ring is open at the bottom, where the pin's

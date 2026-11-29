@@ -133,6 +133,16 @@
 
                 </LinearLayout>
 
+                <!-- The switches of the grading settings, see SettingsActivity. -->
+                <LinearLayout
+                    android:id="@+id/linerLayoutGradingSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    style="@style/ItemSubSectionContainer"
+                    android:orientation="vertical">
+
+                </LinearLayout>
+
             </LinearLayout>
 
             <!-- Downloads: the map tiles and the climbing data. -->

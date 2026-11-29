@@ -6,7 +6,7 @@ Climb The World shows the rock climbing crags and routes mapped in OpenStreetMap
 <li><b>Crags and routes:</b> see what a crag or an area holds and its grades by climbing style, and find the climbs you want with the search and the display filters.</li>
 <li><b>Offline:</b> download the climbing data of the countries you want, and use the app without a connection.</li>
 <li><b>Editing:</b> add and fix crags and routes, and upload your changes to OpenStreetMap with your account.</li>
-<li><b>Log book:</b> keep track of the routes you climbed.</li>
+<li><b>Log book and bookmarks:</b> keep track of the routes you climbed, and bookmark the crags and routes you want to climb.</li>
 <li><b>Tools:</b> a climbing grade and unit converter, and a walkie-talkie that talks to nearby buddies over Wi-Fi Aware, without a network.</li>
 </ul>
 
