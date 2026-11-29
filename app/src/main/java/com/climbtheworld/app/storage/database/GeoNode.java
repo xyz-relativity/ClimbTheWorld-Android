@@ -37,8 +37,9 @@ public class GeoNode implements Comparable {
 	// ClimbingRouteCounter.pinStyles; null for any other pin, which shows its own, see
 	// getPinStyles.
 	public List<ClimbingStyle> pinStyles;
-	// The route count per grade index a crag's or area's pin shows as grade spokes, see
-	// ClimbingRouteCounter.pinGrades; null for any other pin, which has none, see getPinGrades.
+	// The route count per grade index a crag's or area's pin shows in its grade halo, the ring
+	// around its big circle, see ClimbingRouteCounter.pinGrades; null for a pin without the
+	// halo: any other pin, and theirs while the user's settings turn it off, see hasGradeHalo.
 	public SortedMap<Integer, Integer> pinGrades;
 	public JSONObject jsonNodeInfo;
 	//This are kept as variables since they are accessed often during AR rendering.
@@ -232,8 +233,17 @@ public class GeoNode implements Comparable {
 	}
 
 	/**
-	 * The route count per grade index the pin shows as grade spokes, easiest first: those of a
-	 * crag's or area's routes, see pinGrades; none for any other pin.
+	 * Whether the pin has the grade halo, the ring of its routes' grades around its big circle:
+	 * a crag's or area's with its routes counted, unless the user's settings turn the halo off,
+	 * see ClimbingRouteCounter.pinGrades.
+	 */
+	public boolean hasGradeHalo() {
+		return pinGrades != null;
+	}
+
+	/**
+	 * The route count per grade index the pin shows in its grade halo, easiest first: those of
+	 * a crag's or area's routes, see pinGrades; none for a pin without the halo.
 	 */
 	public SortedMap<Integer, Integer> getPinGrades() {
 		return pinGrades != null ? pinGrades : Collections.emptySortedMap();

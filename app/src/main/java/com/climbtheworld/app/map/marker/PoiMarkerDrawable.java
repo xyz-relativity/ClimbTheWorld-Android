@@ -59,6 +59,8 @@ public class PoiMarkerDrawable extends Drawable {
 	// above. The pin itself is drawn that far in and down.
 	private final int ringMargin;
 	private final int ringTop;
+	// Whether the pin has that ring.
+	private final boolean gradeHalo;
 	// The size of the pin itself, without the room around it.
 	private int pinWidth;
 	private int pinHeight;
@@ -86,6 +88,8 @@ public class PoiMarkerDrawable extends Drawable {
 	private TextPaint nameTextPaint;
 	private TextPaint routeCountTextPaint;
 	private String routeCountString;
+	// The baseline of the first line of a crag's or area's name, see getGroupNameBaseline.
+	private float groupNameBaseline;
 	// Whether the pin wears the filter badge, its count covering only the routes matching the
 	// display filters, see GeoNode.routeCountFiltered.
 	private boolean filterBadge;
@@ -117,9 +121,10 @@ public class PoiMarkerDrawable extends Drawable {
 	// see GradePie, from one side of the second circle to the other: the drawable is that
 	// much wider and taller than the pin, which keeps the size of the other round pins. The
 	// second circle holds the style block.
-	// The baseline of the first of two lines of the name; a lone line sits half way between the
-	// two.
-	private final static float GROUP_NAME_FIRST_BASELINE = Globals.convertDpToPixel(22).floatValue();
+	// Where the drawing of the type glyph ends, as the layouts of the crag and area pins place
+	// it: the name sits half way between it and the route count, as far from the one as from
+	// the other, on one line or two.
+	private final static float GROUP_GLYPH_BOTTOM = Globals.convertDpToPixel(12.3).floatValue();
 	// Each line of the name is as wide as the big circle is where it sits.
 	private final static int GROUP_NAME_SINGLE_MARGIN = Globals.convertDpToPixel(7).intValue();
 	private final static int[] GROUP_NAME_HORIZONTAL_MARGIN = new int[]{
@@ -244,8 +249,11 @@ public class PoiMarkerDrawable extends Drawable {
 		this.lengthLabel = slim && !routeTop ? RouteLength.label(
 				poi.getGeoNode().getKey(ClimbingTags.KEY_LENGTH), Locale.getDefault()) : null;
 		this.lengthMargin = lengthLabel != null ? LENGTH_MARGIN : 0;
-		this.ringMargin = isGroupIcon() ? GROUP_RING_MARGIN : 0;
-		this.ringTop = isGroupIcon() ? GROUP_RING_TOP : 0;
+		// A crag's or area's pin has the ring of its routes' grades, unless the user's settings
+		// turn it off: the pin then says so, see GeoNode.hasGradeHalo.
+		this.gradeHalo = isGroupIcon() && poi.getGeoNode().hasGradeHalo();
+		this.ringMargin = gradeHalo ? GROUP_RING_MARGIN : 0;
+		this.ringTop = gradeHalo ? GROUP_RING_TOP : 0;
 
 		// Only the size is needed until the pin is drawn, and prepareForRender works out the
 		// background again, as the alpha, the node or the grade system may change in between.
@@ -395,15 +403,21 @@ public class PoiMarkerDrawable extends Drawable {
 	// the colour of its grade as far as it has routes, see GradePie, and closed by a thin black
 	// line on its outside. The pin, drawn over it, gives it its inner edge and its two ends.
 	private void drawPie(Canvas canvas) {
-		if (piePaint == null || pieClip == null) {
-			// Only crags and areas have one.
+		if (!gradeHalo || piePaint == null || pieClip == null) {
+			// Only crags and areas have one, and only while the user's settings show it.
 			return;
 		}
 		canvas.save();
 		canvas.clipOutPath(pieClip);
+		// The ring, its slices and its lines are drawn whole, then shown as see-through as the
+		// circles of the pin, all alike: drawn see-through one over the other, the ring would
+		// show through its slices.
+		canvas.saveLayerAlpha(centerX - PIE_OUTER_RADIUS, pieCenterY - PIE_OUTER_RADIUS,
+				centerX + PIE_OUTER_RADIUS, pieCenterY + PIE_OUTER_RADIUS,
+				Math.round(DisplayableGeoNode.POI_FILL_ALPHA * alpha));
 		float width = PIE_OUTER_RADIUS - PIE_INNER_RADIUS;
 		// The empty ring, its two ends going on under the second circle.
-		setPieColor(DisplayableGeoNode.GRADE_RING_COLOR);
+		piePaint.setColor(DisplayableGeoNode.GRADE_RING_COLOR);
 		drawPieArc(canvas, PIE_INNER_RADIUS, PIE_OUTER_RADIUS,
 				PIE_START_DEGREES - PIE_UNDERLAP_DEGREES,
 				PIE_SWEEP_DEGREES + 2 * PIE_UNDERLAP_DEGREES);
@@ -412,7 +426,7 @@ public class PoiMarkerDrawable extends Drawable {
 			if (slice.fill() <= 0) {
 				continue;
 			}
-			setPieColor(Globals.gradeToColorState(slice.grade()).getDefaultColor());
+			piePaint.setColor(Globals.gradeToColorState(slice.grade()).getDefaultColor());
 			// The first and the last go on under the second circle, as the ring.
 			float before = index == 0 ? PIE_UNDERLAP_DEGREES : 0;
 			float after = index + 1 == pieSlices.size() ? PIE_UNDERLAP_DEGREES : 0;
@@ -420,7 +434,7 @@ public class PoiMarkerDrawable extends Drawable {
 					slice.startDegrees() - before, slice.sweepDegrees() + before + after);
 		}
 		// Between each slice and the one before.
-		setPieColor(DisplayableGeoNode.GRADE_RING_LINE_COLOR);
+		piePaint.setColor(DisplayableGeoNode.GRADE_RING_LINE_COLOR);
 		piePaint.setStrokeWidth(PIE_LINE_WIDTH);
 		for (int index = 1; index < pieSlices.size(); index++) {
 			double angle = Math.toRadians(pieSlices.get(index).startDegrees());
@@ -431,18 +445,14 @@ public class PoiMarkerDrawable extends Drawable {
 					centerX + directionX * PIE_OUTER_RADIUS,
 					pieCenterY + directionY * PIE_OUTER_RADIUS, piePaint);
 		}
-		// The outer edge of the ring.
-		setPieColor(Color.BLACK);
+		canvas.restore();
+		// The outer edge of the ring, as the outline of the pin.
+		piePaint.setColor(Color.BLACK);
+		piePaint.setAlpha(alpha);
 		drawPieArc(canvas, PIE_EDGE_RADIUS - PIE_EDGE_WIDTH / 2,
 				PIE_EDGE_RADIUS + PIE_EDGE_WIDTH / 2, PIE_START_DEGREES - PIE_UNDERLAP_DEGREES,
 				PIE_SWEEP_DEGREES + 2 * PIE_UNDERLAP_DEGREES);
 		canvas.restore();
-	}
-
-	// The colour as see-through as it is itself, and as the pin.
-	private void setPieColor(int color) {
-		piePaint.setColor(color);
-		piePaint.setAlpha(Color.alpha(color) * alpha / 255);
 	}
 
 	// The piece of the ring between the two radii, over the angles, in the paint's colour.
@@ -518,11 +528,25 @@ public class PoiMarkerDrawable extends Drawable {
 		return nodeType == OsmEntity.EntityClimbingType.area || nodeType == OsmEntity.EntityClimbingType.crag;
 	}
 
+	// The baseline of the first line of a crag's or area's name: the name, from the top of its
+	// capitals to the baseline of its last line, is half way between the bottom of the glyph and
+	// the top of the route count, brackets included, so that it is as far from the one as from
+	// the other. The count keeps its place without a count to show.
+	private float getGroupNameBaseline() {
+		Rect bounds = new Rect();
+		nameTextPaint.getTextBounds("H", 0, 1, bounds);
+		float capitalHeight = -bounds.top;
+		// The count is written as the name, in the same size.
+		nameTextPaint.getTextBounds("(", 0, 1, bounds);
+		float countTop = GROUP_ROUTE_COUNT_BASELINE + bounds.top;
+		float nameHeight = capitalHeight + (Math.max(nameSplit.size(), 1) - 1) * NAME_FONT_SIZE;
+		return GROUP_GLYPH_BOTTOM + (countTop - GROUP_GLYPH_BOTTOM - nameHeight) / 2
+				+ capitalHeight;
+	}
+
 	private float getNameBaseline(int line) {
 		if (isGroupIcon()) {
-			float first = GROUP_NAME_FIRST_BASELINE
-					+ (nameSplit.size() < 2 ? NAME_FONT_SIZE / 2 : 0);
-			return first + NAME_FONT_SIZE * line;
+			return groupNameBaseline + NAME_FONT_SIZE * line;
 		}
 		int topOffset = poi.getGeoNode().getNodeType() == OsmEntity.EntityClimbingType.artificial
 				? ARTIFICIAL_NAME_TOP_OFFSET : NAME_TOP_OFFSET;
@@ -554,12 +578,13 @@ public class PoiMarkerDrawable extends Drawable {
 		return pinHeight * PIN_BIG_CIRCLE_CENTER_Y / PIN_VIEWPORT_HEIGHT;
 	}
 
-	// How wide the route count may be: the big circle at the bottom of the count, where it is
-	// the narrowest, and no further than the filter badge next to it.
+	// How wide the route count may be, brackets included: the big circle at the bottom of the
+	// count, where it is the narrowest, and no further than the filter badge next to it.
 	private float getRouteCountWidth() {
 		float radiusX = pinWidth * PIN_BIG_CIRCLE_RADIUS_X / PIN_VIEWPORT_WIDTH;
-		// Digits stand on the baseline.
-		float offsetY = (GROUP_ROUTE_COUNT_BASELINE - getBigCircleCenterY())
+		// The brackets go under the baseline.
+		float offsetY = (GROUP_ROUTE_COUNT_BASELINE + routeCountTextPaint.getFontMetrics().descent
+				- getBigCircleCenterY())
 				/ (pinHeight * PIN_BIG_CIRCLE_RADIUS_Y / PIN_VIEWPORT_HEIGHT);
 		float halfWidth = (float) (radiusX * Math.sqrt(Math.max(0, 1 - offsetY * offsetY)))
 				- GROUP_ROUTE_COUNT_PADDING;
@@ -571,7 +596,7 @@ public class PoiMarkerDrawable extends Drawable {
 	}
 
 	private void preparePie() {
-		if (!isGroupIcon()) {
+		if (!gradeHalo) {
 			return;
 		}
 		piePaint = new Paint();
@@ -612,6 +637,10 @@ public class PoiMarkerDrawable extends Drawable {
 			routeCountString = "";
 		}
 		filterBadge = !routeCountString.isEmpty() && poi.getGeoNode().routeCountFiltered;
+		if (!routeCountString.isEmpty()) {
+			// In brackets, which set it apart from the name above it.
+			routeCountString = "(" + routeCountString + ")";
+		}
 		routeCountTextPaint = new TextPaint();
 		routeCountTextPaint.setAntiAlias(true);
 		routeCountTextPaint.setSubpixelText(true);
@@ -806,6 +835,9 @@ public class PoiMarkerDrawable extends Drawable {
 			} else {
 				nameSplit.add(name.substring(0, breakPos));
 			}
+		}
+		if (isGroupIcon()) {
+			groupNameBaseline = getGroupNameBaseline();
 		}
 		isRendererPrepared = true;
 	}

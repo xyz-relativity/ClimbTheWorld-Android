@@ -288,6 +288,8 @@
     <string name="ui_grade_system">Grading system</string>
     <!-- Settings -->
     <string name="ui_grade_system_description">Grading system to use when displaying climbing grade.</string>
+    <string name="show_grade_halo">Show grade halo</string>
+    <string name="show_grade_halo_description">Show the grades of a crag\'s or area\'s routes as a halo around its pin.</string>
     <string name="device_settings">Device</string>
     <string name="keep_screen_on">Keep screen always on</string>
     <string name="keep_screen_on_description">Prevent screen from turning off.</string>

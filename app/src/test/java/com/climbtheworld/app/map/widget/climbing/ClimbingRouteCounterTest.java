@@ -520,6 +520,34 @@ public class ClimbingRouteCounterTest {
 	}
 
 	@Test
+	public void cragPinHasNoGradeHaloWhenTheSettingsTurnItOff() throws JSONException {
+		addNode(10, route("climbing:sport", "yes"));
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("node", 10));
+		crag.osmNodes = Collections.singletonList(10L);
+		ClimbingRouteCounter noHalo = counter(null, false);
+
+		GeoNode pin = noHalo.pin(crag, new MapCoordinate(45, 24));
+
+		assertFalse(pin.hasGradeHalo());
+		assertTrue(pin.getPinGrades().isEmpty());
+		assertFalse(DataManager.toDisplayableNode(crag, noHalo).getGeoNode().hasGradeHalo());
+		// The rest of the pin is as with it.
+		assertEquals("1", pin.getKey(ClimbingTags.KEY_ROUTES));
+		assertEquals(Collections.singletonList(GeoNode.ClimbingStyle.sport), pin.getPinStyles());
+		// With it, even a crag of no graded route has the halo, empty.
+		GeoNode withHalo = counter.pin(crag, new MapCoordinate(45, 24));
+		assertTrue(withHalo.hasGradeHalo());
+		assertTrue(withHalo.getPinGrades().isEmpty());
+		assertTrue(DataManager.toDisplayableNode(crag, counter).getGeoNode().hasGradeHalo());
+		// A pin made without counting its routes has none.
+		assertFalse(DataManager.toDisplayableNode(crag).getGeoNode().hasGradeHalo());
+		// Drawn anew when the setting changes.
+		assertFalse(ClimbingRouteCounter.pinGradesKey(pin.pinGrades)
+				.equals(ClimbingRouteCounter.pinGradesKey(withHalo.pinGrades)));
+	}
+
+	@Test
 	public void pinGradesKeyTellsTheGradesAndTheirCountsApart() {
 		SortedMap<Integer, Integer> grades = new TreeMap<>();
 		assertEquals("", ClimbingRouteCounter.pinGradesKey(grades));
@@ -710,6 +738,13 @@ public class ClimbingRouteCounterTest {
 
 	/** A counter of the same data that counts apart the routes matching the filter. */
 	private ClimbingRouteCounter filteredBy(Predicate<GeoNode> routeFilter) {
+		return counter(routeFilter, true);
+	}
+
+	/**
+	 * @param gradeHalo whether the user's settings show the grade halo of the pins
+	 */
+	private ClimbingRouteCounter counter(Predicate<GeoNode> routeFilter, boolean gradeHalo) {
 		return new ClimbingRouteCounter(new ClimbingRouteCounter.EntitySource() {
 			@Override
 			public Map<Long, OsmNode> loadNodes(List<Long> ids) {
@@ -720,7 +755,7 @@ public class ClimbingRouteCounterTest {
 			public Map<String, OsmCollectionEntity> loadCollections(List<Long> ids) {
 				return selectCollections(ids);
 			}
-		}, routeFilter);
+		}, routeFilter, gradeHalo);
 	}
 
 	private Map<String, OsmCollectionEntity> selectCollections(List<Long> ids) {

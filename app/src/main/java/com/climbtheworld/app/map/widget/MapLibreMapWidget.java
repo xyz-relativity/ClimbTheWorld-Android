@@ -1732,7 +1732,7 @@ public class MapLibreMapWidget {
 				+ "|" + styles
 				+ "|" + poi.geoNode.getKey(ClimbingTags.KEY_ROUTES)
 				+ "|" + poi.geoNode.routeCountFiltered
-				+ "|" + ClimbingRouteCounter.pinGradesKey(poi.geoNode.getPinGrades())
+				+ "|" + ClimbingRouteCounter.pinGradesKey(poi.geoNode.pinGrades)
 				+ "|" + poi.geoNode.getKey(ClimbingTags.KEY_LENGTH)
 				+ "|" + poi.geoNode.getLevelId(ClimbingTags.KEY_GRADE_TAG);
 	}

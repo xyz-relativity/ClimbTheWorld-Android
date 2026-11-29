@@ -55,6 +55,8 @@ public final class ClimbingRouteCounter {
 		private final int routeCount;
 		private final int matchingRouteCount;
 		private final boolean filtered;
+		// Whether the pins show the grades of their routes, see pinGrades.
+		private final boolean gradeHalo;
 		private final Map<GeoNode.ClimbingStyle, Integer> styleCounts;
 		private final Map<GeoNode.ClimbingStyle, SortedMap<Integer, Integer>> styleGradeCounts;
 		private final SortedMap<Integer, Integer> unstyledGradeCounts;
@@ -74,6 +76,7 @@ public final class ClimbingRouteCounter {
 		private final List<String> routeNames;
 
 		private RouteSummary(int routeCount, int matchingRouteCount, boolean filtered,
+		                     boolean gradeHalo,
 		                     Map<GeoNode.ClimbingStyle, Integer> styleCounts,
 		                     Map<GeoNode.ClimbingStyle, SortedMap<Integer, Integer>> styleGradeCounts,
 		                     SortedMap<Integer, Integer> unstyledGradeCounts,
@@ -88,6 +91,7 @@ public final class ClimbingRouteCounter {
 			this.routeCount = routeCount;
 			this.matchingRouteCount = matchingRouteCount;
 			this.filtered = filtered;
+			this.gradeHalo = gradeHalo;
 			this.styleCounts = Collections.unmodifiableMap(styleCounts);
 			this.styleGradeCounts = Collections.unmodifiableMap(styleGradeCounts);
 			this.unstyledGradeCounts = Collections.unmodifiableSortedMap(unstyledGradeCounts);
@@ -243,6 +247,8 @@ public final class ClimbingRouteCounter {
 	}
 
 	public static final int UNKNOWN_GRADE = -1;
+	// pinGradesKey's of a pin without the grade halo.
+	private static final String NO_GRADE_HALO_KEY = "nohalo";
 
 	private static final class Accumulator {
 		// Null for none.
@@ -267,9 +273,11 @@ public final class ClimbingRouteCounter {
 		private int minGrade = UNKNOWN_GRADE;
 		private int maxGrade = UNKNOWN_GRADE;
 		private final List<String> routeNames = new ArrayList<>();
+		private final boolean gradeHalo;
 
-		private Accumulator(Predicate<GeoNode> routeFilter) {
+		private Accumulator(Predicate<GeoNode> routeFilter, boolean gradeHalo) {
 			this.routeFilter = routeFilter;
+			this.gradeHalo = gradeHalo;
 		}
 
 		private void addRoute(OsmEntity route) {
@@ -333,7 +341,7 @@ public final class ClimbingRouteCounter {
 
 		private RouteSummary build() {
 			return new RouteSummary(routeCount, matchingRouteCount,
-					routeFilter != null && routeCount > 0, styleCounts, styleGradeCounts,
+					routeFilter != null && routeCount > 0, gradeHalo, styleCounts, styleGradeCounts,
 					unstyledGradeCounts, matchingStyleCounts, matchingStyleGradeCounts,
 					matchingUnstyledGradeCounts, gradeCounts, matchingGradeCounts, minLength,
 					maxLength, minGrade, maxGrade, routeNames);
@@ -357,6 +365,8 @@ public final class ClimbingRouteCounter {
 	private final EntitySource source;
 	// Null for none.
 	private final Predicate<GeoNode> routeFilter;
+	// Whether the pins it makes show the grades of their routes, see pinGrades.
+	private final boolean gradeHalo;
 
 	public ClimbingRouteCounter(EntitySource source) {
 		this(source, null);
@@ -367,13 +377,24 @@ public final class ClimbingRouteCounter {
 	 *                    for none
 	 */
 	public ClimbingRouteCounter(EntitySource source, Predicate<GeoNode> routeFilter) {
+		this(source, routeFilter, true);
+	}
+
+	/**
+	 * @param gradeHalo whether the pins of crags and areas show the grades of their routes, as
+	 *                  the user's settings have it, see pinGrades
+	 */
+	public ClimbingRouteCounter(EntitySource source, Predicate<GeoNode> routeFilter,
+	                            boolean gradeHalo) {
 		this.source = source;
 		this.routeFilter = routeFilter;
+		this.gradeHalo = gradeHalo;
 	}
 
 	/**
 	 * Counts apart the routes that match the display filters, while any is on, wherever a crag or
-	 * area is drawn, see NodeDisplayFilters.routeFilter.
+	 * area is drawn, see NodeDisplayFilters.routeFilter, and gives their pins the grades of their
+	 * routes unless the user's settings turn the grade halo off, see pinGrades.
 	 */
 	public static ClimbingRouteCounter forDatabase(Context context) {
 		return forDatabase(context, new DataManager());
@@ -386,6 +407,7 @@ public final class ClimbingRouteCounter {
 	public static ClimbingRouteCounter forDatabase(Context context, DataManager dataManager) {
 		NodeDisplayFilters.prepare(context);
 		Predicate<GeoNode> routeFilter = NodeDisplayFilters.routeFilter(Configs.instance(context));
+		boolean gradeHalo = Configs.instance(context).getBoolean(Configs.ConfigKey.showGradeHalo);
 		return new ClimbingRouteCounter(new EntitySource() {
 			@Override
 			public Map<Long, OsmNode> loadNodes(List<Long> ids) {
@@ -398,7 +420,7 @@ public final class ClimbingRouteCounter {
 				return ids.isEmpty() ? Collections.emptyMap()
 						: dataManager.loadCollectionData(context, ids);
 			}
-		}, routeFilter);
+		}, routeFilter, gradeHalo);
 	}
 
 	/**
@@ -432,12 +454,12 @@ public final class ClimbingRouteCounter {
 	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
 	                          int routeCount, boolean filtered,
 	                          Collection<GeoNode.ClimbingStyle> pinStyles) {
-		return pin(collection, location, routeCount, filtered, pinStyles,
-				Collections.emptySortedMap());
+		return pin(collection, location, routeCount, filtered, pinStyles, null);
 	}
 
 	/**
-	 * @param pinGrades the route count per grade index its grade spokes show, see pinGrades
+	 * @param pinGrades the route count per grade index its grade halo shows, see pinGrades;
+	 *                  null for a pin without the halo
 	 */
 	public static GeoNode pin(OsmCollectionEntity collection, MapCoordinate location,
 	                          int routeCount, boolean filtered,
@@ -489,22 +511,31 @@ public final class ClimbingRouteCounter {
 	}
 
 	/**
-	 * The route count per grade index the grade spokes of a crag's or area's pin show, easiest
-	 * first, each route once whatever its styles, the routes of no known grade left out: while a
-	 * display filter is on, of the routes that match it, as the pin counts only them; else of
-	 * them all. One the filter leaves no route of keeps them all, as it keeps its styles, see
-	 * pinStyles.
+	 * The route count per grade index the grade halo of a crag's or area's pin shows, the ring
+	 * around its big circle, easiest first, each route once whatever its styles, the routes of
+	 * no known grade left out: while a display filter is on, of the routes that match it, as the
+	 * pin counts only them; else of them all. One the filter leaves no route of keeps them all,
+	 * as it keeps its styles, see pinStyles.
+	 *
+	 * @return null when the user's settings turn the halo off: the pin then has none, in every
+	 * view, see GeoNode.hasGradeHalo
 	 */
 	public static SortedMap<Integer, Integer> pinGrades(RouteSummary routes) {
+		if (!routes.gradeHalo) {
+			return null;
+		}
 		return routes.isFiltered() && routes.getMatchingRouteCount() > 0
 				? routes.matchingGradeCounts : routes.gradeCounts;
 	}
 
 	/**
 	 * The grades a pin shows as text, for the keys of what is drawn from them, see pinGrades:
-	 * empty without any.
+	 * empty without any, and not the same for a pin without the halo.
 	 */
 	public static String pinGradesKey(Map<Integer, Integer> pinGrades) {
+		if (pinGrades == null) {
+			return NO_GRADE_HALO_KEY;
+		}
 		StringBuilder result = new StringBuilder();
 		for (Map.Entry<Integer, Integer> grade : pinGrades.entrySet()) {
 			result.append(grade.getKey()).append('x').append(grade.getValue()).append('_');
@@ -547,7 +578,7 @@ public final class ClimbingRouteCounter {
 	}
 
 	public RouteSummary summarize(OsmNode node) {
-		Accumulator accumulator = new Accumulator(routeFilter);
+		Accumulator accumulator = new Accumulator(routeFilter, gradeHalo);
 		if (node.entityClimbingType == OsmEntity.EntityClimbingType.route) {
 			accumulator.addRoute(node);
 		}
@@ -564,7 +595,7 @@ public final class ClimbingRouteCounter {
 	 */
 	public RouteSummary summarize(OsmCollectionEntity collection,
 	                              Map<Long, OsmNode> collectionNodes) {
-		Accumulator accumulator = new Accumulator(routeFilter);
+		Accumulator accumulator = new Accumulator(routeFilter, gradeHalo);
 		Set<String> visited = new HashSet<>();
 		visited.add(entityKey(collection.osmType.name(), collection.osmID));
 		// Nodes of a route way or relation, such as its tagged bottom and top, are part of that

@@ -66,8 +66,8 @@ public final class ClimbingGeometryBuilder {
 		public final boolean routeCountFiltered;
 		// The climbing styles the pin of the crag shows, see ClimbingRouteCounter.pinStyles.
 		public final List<GeoNode.ClimbingStyle> pinStyles;
-		// The route count per grade index the pin of the crag or area shows as grade spokes, see
-		// ClimbingRouteCounter.pinGrades.
+		// The route count per grade index the pin of the crag or area shows in its grade halo,
+		// null for a pin without it, see ClimbingRouteCounter.pinGrades.
 		public final SortedMap<Integer, Integer> pinGrades;
 		public final float labelMaxZoom;
 		public final OsmCollectionEntity collection;
@@ -518,8 +518,8 @@ public final class ClimbingGeometryBuilder {
 	}
 
 	/**
-	 * @param pinGrades the route count per grade index the pin of a crag or area shows as grade
-	 *                  spokes, see ClimbingRouteCounter.pinGrades
+	 * @param pinGrades the route count per grade index the pin of a crag or area shows in its
+	 *                  grade halo, null for a pin without it, see ClimbingRouteCounter.pinGrades
 	 */
 	void addGeometry(List<GeometrySpec> result, OsmCollectionEntity collection,
 	                 List<MapCoordinate> coordinates, int relationElementCountOverride,

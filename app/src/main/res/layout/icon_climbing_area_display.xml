@@ -20,16 +20,18 @@
 
     <!-- Small and right under the top of the big circle, which also holds the name on one or
          two lines and the route count, see PoiMarkerDrawable; the margin allows for the room
-         the glyph leaves above its drawing. -->
+         the glyph leaves above its drawing. Its drawing is taller than the crag glyph's, so it is
+         a little smaller: both end at the same height, PoiMarkerDrawable.GROUP_GLYPH_BOTTOM,
+         which the name is placed from. -->
     <ImageView
         android:id="@+id/imagePinIcon"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
         android:layout_alignParentTop="true"
 
         android:layout_centerHorizontal="true"
         android:layout_gravity="center"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="3dp"
 
         android:adjustViewBounds="true"
 
