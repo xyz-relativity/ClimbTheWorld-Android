@@ -35,11 +35,26 @@
                     <TextView
                         android:id="@+id/textElementsTitle"
                         style="@style/ItemSectionTitles"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:paddingTop="10dp"
                         android:text="@string/elements" />
+
+                    <!-- How many members the list shows, "(12)", see
+                         NodeDialogBuilder.setMemberCount: right after the heading, written as
+                         it, on its baseline. -->
+                    <TextView
+                        android:id="@+id/textElementsCount"
+                        style="@style/ItemSectionTitles"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
+
+                    <!-- Pushes the Expand all button to the end. -->
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
 
                     <!-- Expands or collapses every crag card of an area, see CollapsibleCards;
                          padded to the size of the cards' chevrons. -->

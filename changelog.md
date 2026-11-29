@@ -1,3 +1,19 @@
+=2026.11-5=
+========
+- Bookmark areas, crags and routes with the star by their name in their info. The log book, now "My Log Book & Bookmarks" in the tools, lists them on a tab of their own, and the new "Bookmarked only" display filter shows only them, with all the routes of a bookmarked crag or area. Saving the log book to a file keeps the bookmarks.
+- Redraw the crag and area pins: their name and route count in the big circle, the climbing styles of the crag and all its routes in the small one, and around them a halo of their routes' grades, a slice per grade, easiest on the left, filled by how many routes it has. The halo can be turned off in the settings, under Grading.
+- Show a "?" in place of the climbing styles of what is tagged with none, on the pins, in the info and in the lists, and outline the styles in black. List the styles everywhere in the order of their pictogram, where multi-pitch and top rope swapped places.
+- Fade out the crags and areas with no route matching the display filters on the map, outline included, and hide them in the A.R. view. A tap on them opens nothing.
+- Fade out what the display filters leave out in the info and in every list, and in the crag and area info the styles and grades with no matching route.
+- Show the crags in an area's info as cards, collapsed to their name and climbing styles with the grades of each, to expand one by one or all at once. The lists of the crags of an area and of the routes of a crag give their count, and the title of a crag's or area's info the count of all its routes.
+- Count the routes tagged with no climbing style in the crag and area info, on a row of their own with their grades.
+- Shade the relief on the default map, at every zoom.
+- Stop downloading map tiles over mobile data while the settings say not to, and draw the ones already stored instead.
+- Show the elevation in the info again, estimated from the terrain, marked "≈", when none is mapped. Show the coordinates with 6 decimals, on one line.
+- Group the settings by the part of the app they change, with the heading of each group kept at the top while scrolling.
+- Follow a sunrise or sunset after tomorrow, as near the poles, with how many days away it is ("+24d") rather than its date on the Environment screen. Tomorrow's goes without saying.
+- Fix the counts of 10,000 and more on the map's cluster bubbles, which were written with six decimals.
+
 =2026.11-4=
 ========
 - Ask your walkie-talkie buddies to update too: a change of callsign only reaches the phones on this version.

@@ -88,6 +88,8 @@ public class NodeDialogBuilder {
 		GradeSystem gradeSystem = GradeSystem.fromString(
 				Configs.instance(activity).getString(Configs.ConfigKey.usedGradeSystem));
 		List<View> memberViews = new ArrayList<>();
+		// Whether each member counts in the heading's count, see setMemberCount.
+		List<Boolean> counted = new ArrayList<>();
 		// Runs once the quick filter has shown or hidden members.
 		Runnable afterFilter = () -> {
 		};
@@ -116,6 +118,7 @@ public class NodeDialogBuilder {
 			for (CollectionMember member : members) {
 				memberViews.add(buildMemberCard(activity, elements, member, gradeSystem,
 						cardGradeScale, histogramScale, cards));
+				counted.add(true);
 			}
 			afterFilter = cards::update;
 		} else {
@@ -127,6 +130,9 @@ public class NodeDialogBuilder {
 						&& !member.poi.isRouteTop();
 				memberViews.add(
 						buildMemberIcon(activity, elements, member, isRoute ? ++routeNumber : 0));
+				// A crag counts its routes, as it numbers them: not their tops, nor the rest.
+				counted.add(isRoute
+						|| relation.getNodeType() != OsmEntity.EntityClimbingType.crag);
 			}
 		}
 		EditText quickFilter = result.findViewById(R.id.editFind);
@@ -143,7 +149,12 @@ public class NodeDialogBuilder {
 			}
 			elements.addView(memberView);
 		}
-		setMemberFilter(result, members, memberViews, afterFilter);
+		Runnable updateCards = afterFilter;
+		Runnable updateCount = setMemberCount(result, memberViews, counted);
+		setMemberFilter(result, members, memberViews, () -> {
+			updateCards.run();
+			updateCount.run();
+		});
 		OsmEntity.EntityClimbingType nodeType = relation.getNodeType();
 		if (nodeType == OsmEntity.EntityClimbingType.area) {
 			((TextView) result.findViewById(R.id.textElementsTitle)).setText(R.string.crags);
@@ -162,6 +173,39 @@ public class NodeDialogBuilder {
 		}
 		DialogueUtils.setLocation(activity, result, relation);
 		return result;
+	}
+
+	/**
+	 * Shows right after the heading, in its bold, how many members the list shows, "(12)" as on
+	 * the pins: the crags of an area, the routes of a crag. It follows the quick filter. The
+	 * members the display filters leave out count, as they are listed, faded out. Hidden when the
+	 * list has none to count.
+	 *
+	 * @param memberViews the view of each member
+	 * @param counted     whether each member counts, in the same order
+	 * @return counts again, to run once the quick filter has shown or hidden members
+	 */
+	private static Runnable setMemberCount(View result, List<View> memberViews,
+	                                       List<Boolean> counted) {
+		TextView countView = result.findViewById(R.id.textElementsCount);
+		if (!counted.contains(true)) {
+			countView.setVisibility(View.GONE);
+			return () -> {
+			};
+		}
+		Runnable update = () -> {
+			int shown = 0;
+			for (int index = 0; index < memberViews.size(); index++) {
+				if (counted.get(index) && memberViews.get(index).getVisibility() == View.VISIBLE) {
+					shown++;
+				}
+			}
+			countView.setText(countView.getContext().getString(R.string.count_in_brackets,
+					String.valueOf(shown)));
+		};
+		update.run();
+		countView.setVisibility(View.VISIBLE);
+		return update;
 	}
 
 	/**
@@ -679,8 +723,30 @@ public class NodeDialogBuilder {
 		return result;
 	}
 
+	/**
+	 * Shows the count of all the routes of a crag or area in the title, by the bookmark star,
+	 * "(12)" as on the pins, which are too small there to read it: the count of its Climbing Info,
+	 * so all of them while a display filter is on, as the dialog's other counts. Hidden without
+	 * one.
+	 *
+	 * @param routes the routes' count, mapped or tagged; empty for none
+	 */
+	private static void setTitleRouteCount(View result, String routes) {
+		TextView countView = result.findViewById(R.id.textTitleRouteCount);
+		if (countView == null) {
+			return;
+		}
+		if (routes == null || routes.isEmpty() || "0".equals(routes)) {
+			countView.setVisibility(View.GONE);
+			return;
+		}
+		countView.setText(countView.getContext().getString(R.string.count_in_brackets, routes));
+		countView.setVisibility(View.VISIBLE);
+	}
+
 	private static void setCragDetails(AppCompatActivity activity, View result,
 	                                   ClimbingInfo info, String description) {
+		setTitleRouteCount(result, info.routes);
 		GradeSystem gradeSystem = GradeSystem.fromString(
 				Configs.instance(activity).getString(Configs.ConfigKey.usedGradeSystem));
 		String gradeSystemName = activity.getResources().getString(gradeSystem.shortName);

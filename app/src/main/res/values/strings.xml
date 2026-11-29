@@ -607,6 +607,9 @@
     <string name="log_book_filter_any_status">Any status</string>
     <string name="log_book_filter_any_type">Any type</string>
     <string name="log_book_count">%1$d / %2$d</string>
+    <!-- A count in the details, written as on the pins: the routes of a crag or area in the
+         title, the crags or routes its list shows beside the list's heading. -->
+    <string name="count_in_brackets" translatable="false">(%1$s)</string>
     <string name="log_book_list_empty">Nothing logged yet. Open an area, crag or route and use its log book section to add it.</string>
     <string name="log_book_group_unknown_country">Unknown country</string>
     <string name="log_book_group_not_downloaded">Not downloaded</string>
