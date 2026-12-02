@@ -539,6 +539,189 @@ public class ClimbingGeometryBuilderTest {
 		assertEquals(7, ClimbingGeometryBuilder.toCoordinates(gymWay, nodes).size());
 	}
 
+	@Test
+	public void areaAndCragShowBetweenZoomsOfTheirOwn() throws Exception {
+		List<MapCoordinate> triangle = Arrays.asList(new MapCoordinate(45, 24),
+				new MapCoordinate(45.001, 24), new MapCoordinate(45, 24.001));
+		PinZoomWindows.Result zooms = PinZoomWindows.compute(Arrays.asList(
+				site(1L, true, new MapCoordinate(45, 24), Arrays.asList(2L, 3L),
+						Collections.emptyList(), Collections.emptyList()),
+				site(2L, false, new MapCoordinate(45, 24), Collections.emptyList(),
+						spaced(45, 24, 4), Arrays.asList(21L, 22L)),
+				site(3L, false, new MapCoordinate(45.01, 24), Collections.emptyList(),
+						spaced(45.01, 24, 4), Collections.emptyList())));
+		PinZoomWindows.Window area = zooms.window(ClimbingGeometryBuilder.siteKey(1L));
+		PinZoomWindows.Window crag = zooms.window(ClimbingGeometryBuilder.siteKey(2L));
+
+		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
+		builder.addGeometry(geometries, relation(1L, "area"), triangle, 8, false,
+				Collections.emptyList(), Collections.emptySortedMap(), null, zooms);
+		builder.addGeometry(geometries, relation(2L, "crag"), triangle, 4, false,
+				Collections.emptyList(), Collections.emptySortedMap(), null, zooms);
+		// One with no zooms of its own keeps the levels of its kind.
+		builder.addGeometry(geometries, relation(9L, "crag"), triangle, 4, false,
+				Collections.emptyList(), Collections.emptySortedMap(), null, zooms);
+
+		// The hull comes with the pin and stays; the pin goes where the area hands over.
+		assertEquals(MapZoomLevels.AREA_MIN, geometries.get(0).minZoom, 0);
+		assertEquals(0, geometries.get(0).maxZoom, 0);
+		assertEquals(area.handover, geometries.get(0).labelMaxZoom, 0);
+		assertTrue(area.handover < MapZoomLevels.CRAG_MIN);
+		// The crag shows from where its area hands over.
+		assertEquals(area.handover, geometries.get(1).minZoom, 0);
+		assertEquals(crag.handover, geometries.get(1).labelMaxZoom, 0);
+		assertEquals(MapZoomLevels.CRAG_MIN, geometries.get(2).minZoom, 0);
+		assertEquals(MapZoomLevels.POI_AND_ROUTE_MIN, geometries.get(2).labelMaxZoom, 0);
+	}
+
+	@Test
+	public void routeWayShowsWithThePinsOfItsNodes() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmCollectionEntity way = routeWay(nodes);
+		way.osmNodes = Arrays.asList(11L, 12L);
+		List<MapCoordinate> line = ClimbingGeometryBuilder.toCoordinates(way, nodes);
+		// The bottom is in a crag of an area, which lists only where the route starts.
+		PinZoomWindows.Result zooms = PinZoomWindows.compute(Arrays.asList(
+				site(5L, false, new MapCoordinate(46.2259683, -73.7403424),
+						Collections.emptyList(), spaced(46.2259683, -73.7403424, 4),
+						Collections.singletonList(11L)),
+				site(6L, true, new MapCoordinate(46.2259683, -73.7403424),
+						Collections.singletonList(5L), Collections.emptyList(),
+						Collections.emptyList())));
+		float cragHandsOver = zooms.window(ClimbingGeometryBuilder.siteKey(5L)).handover;
+		assertTrue(cragHandsOver < MapZoomLevels.POI_AND_ROUTE_MIN);
+
+		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
+		builder.addGeometry(geometries, way, line, -1, false, Collections.emptyList(),
+				Collections.emptySortedMap(), ClimbingGeometryBuilder.toRouteWay(way, nodes),
+				zooms);
+		// A gym's outline stays at the area level.
+		OsmCollectionEntity gymWay = way(3L, new JSONObject()
+				.put("sport", "climbing")
+				.put("leisure", "sports_centre"));
+		gymWay.osmNodes = Arrays.asList(11L, 12L);
+		builder.addGeometry(geometries, gymWay, line, -1, false, Collections.emptyList(),
+				Collections.emptySortedMap(), null, zooms);
+
+		assertEquals(cragHandsOver, geometries.get(0).minZoom, 0);
+		assertEquals(MapZoomLevels.AREA_MIN, geometries.get(1).minZoom, 0);
+	}
+
+	@Test
+	public void sitesAreTheAreaAndCragRelationsWithWhatTheyHold() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		JSONObject routeStart = new JSONObject().put("sport", "climbing")
+				.put("climbing", "route_bottom");
+		node(nodes, 21L, 45.001, 24.001, routeStart);
+		node(nodes, 22L, 45.001, 24.002, routeStart);
+		// Of the area itself: a route in none of its crags, and the top of one.
+		node(nodes, 30L, 45.004, 24.004, routeStart);
+		node(nodes, 31L, 45.005, 24.004, new JSONObject().put("sport", "climbing")
+				.put("climbing", "route_top"));
+		OsmCollectionEntity area = relation(1L, "area", 2L, 3L, 7L, 9L);
+		area.osmNodes = Arrays.asList(21L, 22L, 30L, 31L, 41L);
+		box(area, 45.01, 24.01, 45, 24);
+		OsmCollectionEntity crag = relation(2L, "crag");
+		crag.osmNodes = Arrays.asList(21L, 22L);
+		box(crag, 45.001, 24.002, 45.001, 24.001);
+		// Out of the bounds, so read for the area: a crag, and its node, which is not loaded.
+		OsmCollectionEntity outside = relation(3L, "crag");
+		outside.osmNodes = Collections.singletonList(41L);
+		box(outside, 45.009, 24.009, 45.009, 24.009);
+		OsmCollectionEntity gym = gymRelation(4L);
+		// A way of the same ID as a member comes along, a route relation, and a crag none of
+		// whose nodes is stored, which is nowhere.
+		List<OsmCollectionEntity> stored = Arrays.asList(outside, way(3L, new JSONObject()),
+				relation(7L, "crag"), relation(9L, "route"));
+		List<List<Long>> read = new ArrayList<>();
+
+		List<PinZoomWindows.Site> sites = ClimbingGeometryBuilder.toSites(
+				Arrays.asList(area, crag, gym), nodes, ids -> {
+					read.add(new ArrayList<>(ids));
+					return stored;
+				});
+
+		assertEquals(1, read.size());
+		assertEquals(new HashSet<>(Arrays.asList(3L, 7L, 9L)), new HashSet<>(read.get(0)));
+		assertEquals(3, sites.size());
+		PinZoomWindows.Site areaSite = sites.get(0);
+		assertEquals(ClimbingGeometryBuilder.siteKey(1L), areaSite.key);
+		assertTrue(areaSite.area);
+		assertEquals(Arrays.asList(ClimbingGeometryBuilder.siteKey(2L),
+				ClimbingGeometryBuilder.siteKey(3L)), areaSite.children);
+		// Only its own route start: not those of its crags, nor the top.
+		assertEquals(Collections.singletonList(new MapCoordinate(45.004, 24.004)),
+				areaSite.routeStarts);
+		assertEquals(area.osmNodes, new ArrayList<>(areaSite.nodes));
+		assertEquals(45.005, areaSite.center.getLatitude(), 1e-9);
+		assertEquals(24.005, areaSite.center.getLongitude(), 1e-9);
+		// The longer side: 0.01 degrees of latitude.
+		assertEquals(1112, areaSite.sizeMeters, 1);
+		PinZoomWindows.Site cragSite = sites.get(1);
+		assertFalse(cragSite.area);
+		assertTrue(cragSite.children.isEmpty());
+		assertEquals(2, cragSite.routeStarts.size());
+		// The one out of the bounds only stands where it is.
+		PinZoomWindows.Site outsideSite = sites.get(2);
+		assertEquals(ClimbingGeometryBuilder.siteKey(3L), outsideSite.key);
+		assertTrue(outsideSite.routeStarts.isEmpty());
+		assertTrue(outsideSite.nodes.isEmpty());
+	}
+
+	@Test
+	public void noSitesReadNothingMore() throws Exception {
+		assertTrue(ClimbingGeometryBuilder.toSites(
+				Collections.singletonList(gymRelation(4L)), Collections.emptyMap(), ids -> {
+					throw new AssertionError("Nothing to read");
+				}).isEmpty());
+	}
+
+	private static PinZoomWindows.Site site(long id, boolean area, MapCoordinate center,
+	                                        List<Long> children,
+	                                        List<MapCoordinate> routeStarts, List<Long> nodes) {
+		List<String> childKeys = new ArrayList<>();
+		for (Long child : children) {
+			childKeys.add(ClimbingGeometryBuilder.siteKey(child));
+		}
+		return new PinZoomWindows.Site(ClimbingGeometryBuilder.siteKey(id), area, center, 100,
+				childKeys, routeStarts, nodes);
+	}
+
+	/** Route starts in a row to the east, about 20 m from one to the next. */
+	private static List<MapCoordinate> spaced(double latitude, double longitude, int count) {
+		List<MapCoordinate> starts = new ArrayList<>();
+		for (int index = 0; index < count; index++) {
+			starts.add(new MapCoordinate(latitude, longitude + index * 0.00025));
+		}
+		return starts;
+	}
+
+	private static void box(OsmCollectionEntity collection, double north, double east,
+	                        double south, double west) {
+		collection.bBoxNorth = north;
+		collection.bBoxEast = east;
+		collection.bBoxSouth = south;
+		collection.bBoxWest = west;
+	}
+
+	/** A site relation of the climbing type, its members the relations of the IDs. */
+	private OsmCollectionEntity relation(long id, String climbingType, long... members)
+			throws Exception {
+		JSONArray memberArray = new JSONArray();
+		for (long member : members) {
+			memberArray.put(new JSONObject().put("type", "relation").put("ref", member)
+					.put("role", ""));
+		}
+		return new OsmCollectionEntity(new JSONObject()
+				.put("id", id)
+				.put("type", "relation")
+				.put("members", memberArray)
+				.put("tags", new JSONObject()
+						.put("type", "site")
+						.put("sport", "climbing")
+						.put("climbing", climbingType)));
+	}
+
 	private OsmCollectionEntity relation(long id, JSONObject tags) throws Exception {
 		return new OsmCollectionEntity(new JSONObject()
 				.put("id", id)

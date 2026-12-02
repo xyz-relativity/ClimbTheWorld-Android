@@ -13,6 +13,7 @@ import com.climbtheworld.app.R;
 import com.climbtheworld.app.utils.views.EdgeToEdge;
 
 public class SupportMeActivity extends AppCompatActivity {
+	public static final String PATREON_URL = "https://www.patreon.com/climb_the_world/overview";
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -36,7 +37,7 @@ public class SupportMeActivity extends AppCompatActivity {
 			Intent intent = new Intent(this, EditNodeActivity.class);
 			startActivity(intent);
 		} else if (id == R.id.patreonButton) {
-			browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.patreon.com/climb_the_world/overview"));
+			browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(PATREON_URL));
 			startActivity(browserIntent);
 		}
 	}

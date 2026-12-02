@@ -137,6 +137,14 @@ public class MainActivity extends AppCompatActivity {
 				startActivity(intent);
 			}
 		});
+
+		findViewById(R.id.textVersionString).setOnClickListener(new View.OnClickListener() {
+			@Override
+			public void onClick(View v) {
+				startActivity(new Intent(Intent.ACTION_VIEW,
+						Uri.parse(SupportMeActivity.PATREON_URL)));
+			}
+		});
 	}
 
 	private synchronized void initializeGlobals() {
