@@ -51,7 +51,8 @@ public class PinZoomWindowsTest {
 		PinZoomWindows.Result result = compute();
 
 		for (String key : Arrays.asList("sparse", "crowded")) {
-			assertEquals(MapZoomLevels.CRAG_MIN, result.window(key).start, DELTA);
+			// From the area level, as an area in none: the first pin of its place.
+			assertEquals(MapZoomLevels.AREA_MIN, result.window(key).start, DELTA);
 			assertEquals(MapZoomLevels.POI_AND_ROUTE_MIN, result.window(key).handover, DELTA);
 		}
 	}

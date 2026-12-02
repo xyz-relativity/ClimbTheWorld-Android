@@ -153,6 +153,52 @@ public class MapLibreMapWidgetTest {
 		assertTrue(minZooms.get(crowded.osmID) > MapZoomLevels.POI_AND_ROUTE_MIN);
 	}
 
+	@Test
+	public void relationPinsAreLimitedToTheNearestToTheMiddleOfTheMap() {
+		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
+		// Crags in no area in a row to the east, showing from the area level, and one whose
+		// pin comes later.
+		for (int index = 0; index < 5; index++) {
+			geometries.add(relationPin("crag" + index, 24 + index, MapZoomLevels.AREA_MIN));
+		}
+		geometries.add(relationPin("later", 26.1, 12));
+		MapCoordinate center = new MapCoordinate(45, 26.2);
+
+		List<ClimbingGeometryBuilder.GeometrySpec> all = MapLibreMapWidget.hullLabelsToShow(
+				geometries, MapZoomLevels.AREA_MIN, center, 10);
+		List<ClimbingGeometryBuilder.GeometrySpec> limited =
+				MapLibreMapWidget.hullLabelsToShow(geometries, MapZoomLevels.AREA_MIN, center,
+						3);
+		List<ClimbingGeometryBuilder.GeometrySpec> closer =
+				MapLibreMapWidget.hullLabelsToShow(geometries, 12, center, 3);
+
+		// Under the limit: all showing at the zoom, as loaded.
+		assertEquals(Arrays.asList("crag0", "crag1", "crag2", "crag3", "crag4"), keys(all));
+		// Over it: the nearest to the middle of the map, nearest first.
+		assertEquals(Arrays.asList("crag2", "crag3", "crag1"), keys(limited));
+		assertEquals(Arrays.asList("later", "crag2", "crag3"), keys(closer));
+		assertTrue(MapLibreMapWidget.hullLabelsToShow(geometries, 6.9, center, 3).isEmpty());
+		assertTrue(MapLibreMapWidget.hullLabelsToShow(geometries, 12, center, 0).isEmpty());
+	}
+
+	private static List<String> keys(List<ClimbingGeometryBuilder.GeometrySpec> geometries) {
+		List<String> keys = new ArrayList<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			keys.add(geometry.key);
+		}
+		return keys;
+	}
+
+	/** The hull of a named relation at the longitude, its pin showing from the zoom to 18. */
+	private static ClimbingGeometryBuilder.GeometrySpec relationPin(String key, double longitude,
+	                                                              float fromZoom) {
+		return new ClimbingGeometryBuilder.GeometrySpec(key, Arrays.asList(
+				new MapCoordinate(45, longitude), new MapCoordinate(45.001, longitude),
+				new MapCoordinate(45, longitude + 0.001)), true, 0, 0, fromZoom, 0,
+				new MapCoordinate(45, longitude), key, 3, false, Collections.emptyList(),
+				Collections.emptySortedMap(), MapZoomLevels.POI_AND_ROUTE_MIN, null, null);
+	}
+
 	/** Route starts in a row to the east, that many degrees from one to the next. */
 	private static List<MapCoordinate> routeStarts(double stepDegrees, int count) {
 		List<MapCoordinate> starts = new ArrayList<>();

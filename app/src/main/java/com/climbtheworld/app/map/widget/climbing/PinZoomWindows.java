@@ -19,8 +19,8 @@ import java.util.Set;
  * An area or crag hands over to what it holds, the areas and crags that are its members and the
  * starts of its own routes, at the zoom where their pins stop overlapping: where the distance
  * from one to its nearest neighbour, for the median of them, is the width of a pin on the
- * screen. Its pin shows from where its parent hands over, or from the level of its kind for one
- * in no area, up to there; what it holds shows from there. So a pin never shows along with those
+ * screen. Its pin shows from where its parent hands over, or from the area level for one in no
+ * area, crag or area alike, up to there; what it holds shows from there. So a pin never shows along with those
  * of what it holds, and nested areas each get zooms of their own. One whose members are close
  * together for its size, as the crags along a long cliff, hands over once it is as long as the
  * screen is wide, sooner than its pins stand apart.
@@ -217,7 +217,9 @@ public final class PinZoomWindows {
 			if (known != null) {
 				return known;
 			}
-			float start = site.area ? MapZoomLevels.AREA_MIN : MapZoomLevels.CRAG_MIN;
+			// One in no area shows from the area level, a crag as an area: each is the first
+			// pin of its place.
+			float start = MapZoomLevels.AREA_MIN;
 			// Where the areas and crags it is in have their members hand over, the last of
 			// them; NaN for one in none, or one with nothing to hand over to.
 			float together = Float.NaN;
@@ -424,7 +426,7 @@ public final class PinZoomWindows {
 		return Math.log(metersPerDpAtZoom0 * dp / meters) / Math.log(2);
 	}
 
-	static double distanceMeters(MapCoordinate first, MapCoordinate second) {
+	public static double distanceMeters(MapCoordinate first, MapCoordinate second) {
 		double latitude1 = Math.toRadians(first.getLatitude());
 		double latitude2 = Math.toRadians(second.getLatitude());
 		double deltaLatitude = latitude2 - latitude1;

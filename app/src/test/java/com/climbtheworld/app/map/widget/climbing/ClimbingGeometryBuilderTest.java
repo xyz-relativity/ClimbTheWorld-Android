@@ -567,7 +567,7 @@ public class ClimbingGeometryBuilderTest {
 		assertEquals(0, geometries.get(0).maxZoom, 0);
 		assertEquals(area.handover, geometries.get(0).labelMaxZoom, 0);
 		assertTrue(area.handover < MapZoomLevels.CRAG_MIN);
-		// The crag shows from where its area hands over, sooner than one in no area.
+		// The crag shows from where its area hands over.
 		assertEquals(area.handover, geometries.get(1).minZoom, 0);
 		assertEquals(crag.handover, geometries.get(1).labelMaxZoom, 0);
 		assertEquals(MapZoomLevels.CRAG_MIN, geometries.get(2).minZoom, 0);

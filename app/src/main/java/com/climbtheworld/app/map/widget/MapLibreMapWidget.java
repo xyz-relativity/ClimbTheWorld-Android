@@ -146,6 +146,10 @@ public class MapLibreMapWidget {
 	private static final double CENTER_ON_LOCATION_ZOOM_LEVEL = 24;
 	private static final double POI_RENDER_MIN_ZOOM_LEVEL = MapZoomLevels.POI_AND_ROUTE_MIN;
 	private static final int MAX_CACHED_POI_ICONS = 200;
+	// The most crag and area relations showing their pin at once, the nearest to the middle of
+	// the map: each pin is an image of its own in the style, and a wide view may hold hundreds
+	// of crags in no area, which show from the area level as the areas do.
+	static final int MAX_RELATION_PINS = 150;
 	private static final float HULL_OUTLINE_WIDTH_DP = 1f;
 	// The hull polygons, which the fill layer fills and the outline layer draws the rings of.
 	private static final String HULL_SOURCE_ID = "ctw-hull-source";
@@ -239,7 +243,11 @@ public class MapLibreMapWidget {
 	// publishPoiFeatures.
 	private final Set<String> registeredPoiImages = new HashSet<>();
 	private final Set<String> registeredHeadingAccuracyImages = new HashSet<>();
-	private final Set<String> registeredHullLabelImages = new HashSet<>();
+	// Also read where the label pins are drawn, off the UI thread, see prepareClimbingGeometry.
+	private final Set<String> registeredHullLabelImages = ConcurrentHashMap.newKeySet();
+	// The label pins drawn, by image ID, the least recently used dropped first. Only touched on
+	// the map executor's thread, see prepareClimbingGeometry.
+	private final Map<String, Bitmap> hullLabelBitmaps = lruCache(2 * MAX_RELATION_PINS);
 	// The label images the rendered hull label features use, see registerHullLabelImages.
 	private Set<String> renderedHullLabelImages = Collections.emptySet();
 	private final boolean forceGhostPois;
@@ -253,6 +261,13 @@ public class MapLibreMapWidget {
 	// shows along with those of what it holds.
 	private List<String> pendingHullLabelFeatures = Collections.emptyList();
 	private List<String> renderedHullLabelFeatures = Collections.emptyList();
+	// The crag and area relations whose pins the prepared geometry shows, see hullLabelsToShow,
+	// and their pins the style lacked, drawn.
+	private List<ClimbingGeometryBuilder.GeometrySpec> pendingHullLabels =
+			Collections.emptyList();
+	private Map<String, Bitmap> pendingHullLabelBitmaps = Collections.emptyMap();
+	// Whether MAX_RELATION_PINS left some out, so that a pan changes which show.
+	private boolean pendingHullLabelsCapped;
 	private String pendingWayGeoJson = EMPTY_FEATURE_COLLECTION;
 	private String pendingClusterGeoJson = EMPTY_FEATURE_COLLECTION;
 	// The POIs in the cluster source, by the marker id each cluster leaf carries.
@@ -1192,6 +1207,7 @@ public class MapLibreMapWidget {
 		final MapBounds loadBounds = getVisibleBounds().padded(LOAD_BOUNDS_PADDING);
 		loadedBounds = loadBounds;
 		final double visibleZoom = map.getCameraPosition().zoom;
+		final MapCoordinate visibleCenter = fromLatLng(map.getCameraPosition().target);
 		loadedZoom = visibleZoom;
 		dataLoaded = false;
 		dataTaskRunning = true;
@@ -1262,7 +1278,7 @@ public class MapLibreMapWidget {
 					zoomLevels.add(MapZoomLevels.POI_AND_ROUTE_MIN);
 					zoomLevels.add(MapZoomLevels.AREA_MIN);
 					displayZoomLevels = zoomLevels;
-					prepareClimbingGeometry(visibleZoom, this::isCanceled);
+					prepareClimbingGeometry(visibleZoom, visibleCenter, this::isCanceled);
 				}
 				return loaded || visiblePois.isEmpty() || isCanceled();
 			}
@@ -1281,12 +1297,13 @@ public class MapLibreMapWidget {
 	 */
 	private void redrawLoadedForZoom() {
 		final double visibleZoom = map.getCameraPosition().zoom;
+		final MapCoordinate visibleCenter = fromLatLng(map.getCameraPosition().target);
 		dataTaskRunning = true;
 		setLoading(true);
 		updateTask = new UiRelatedTask<Boolean>() {
 			@Override
 			protected Boolean doWork() {
-				prepareClimbingGeometry(visibleZoom, this::isCanceled);
+				prepareClimbingGeometry(visibleZoom, visibleCenter, this::isCanceled);
 				return !isCanceled();
 			}
 
@@ -1302,18 +1319,43 @@ public class MapLibreMapWidget {
 	 * Builds what the layers draw of the loaded climbing geometry and POIs at the zoom. Runs off
 	 * the UI thread, after the data is loaded.
 	 *
+	 * @param center   the middle of the map: the crag and area relations nearest to it show
+	 *                 their pins, see hullLabelsToShow
 	 * @param canceled whether the task building it is cancelled: it then stops at the next layer,
 	 *                 as nothing of it is drawn, see invalidateData
 	 */
-	private void prepareClimbingGeometry(double zoom, BooleanSupplier canceled) {
+	private void prepareClimbingGeometry(double zoom, MapCoordinate center,
+	                                     BooleanSupplier canceled) {
 		pendingClimbingZoom = zoom;
 		pendingHullGeoJson = climbingGeometryBuilder.buildHullGeoJson(
 				pendingClimbingGeometry, zoom);
 		if (canceled.getAsBoolean()) {
 			return;
 		}
-		pendingHullLabelFeatures = climbingGeometryBuilder.buildHullLabelFeatures(
-				pendingClimbingGeometry, zoom);
+		List<ClimbingGeometryBuilder.GeometrySpec> labels =
+				hullLabelsToShow(pendingClimbingGeometry, zoom, center, MAX_RELATION_PINS);
+		pendingHullLabelsCapped = labels.size() < countHullLabels(pendingClimbingGeometry, zoom);
+		pendingHullLabels = labels;
+		pendingHullLabelFeatures = climbingGeometryBuilder.buildHullLabelFeatures(labels, zoom);
+		// Their pins are drawn here, off the UI thread, as those of the POIs: a wide view may
+		// show many at once.
+		Map<String, Bitmap> bitmaps = new HashMap<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : labels) {
+			if (canceled.getAsBoolean()) {
+				return;
+			}
+			String imageId = geometry.getLabelImageId();
+			if (registeredHullLabelImages.contains(imageId) || bitmaps.containsKey(imageId)) {
+				continue;
+			}
+			Bitmap bitmap = hullLabelBitmaps.get(imageId);
+			if (bitmap == null) {
+				bitmap = createRelationLabelBitmap(geometry);
+				hullLabelBitmaps.put(imageId, bitmap);
+			}
+			bitmaps.put(imageId, bitmap);
+		}
+		pendingHullLabelBitmaps = bitmaps;
 		if (canceled.getAsBoolean()) {
 			return;
 		}
@@ -1428,7 +1470,10 @@ public class MapLibreMapWidget {
 			// onDataPrepared.
 			return;
 		}
-		if (MapZoomLevels.crosses(pendingClimbingZoom, zoom, displayZoomLevels)) {
+		boolean panned = movedByUser && !map.getCameraPosition().target.equals(renderedCenter);
+		if (MapZoomLevels.crosses(pendingClimbingZoom, zoom, displayZoomLevels)
+				// A pan changes which relation pins the limit keeps, as it does for the POIs.
+				|| (panned && pendingHullLabelsCapped)) {
 			redrawLoadedForZoom();
 		} else if (movedByUser && renderedPoisCapped
 				&& !map.getCameraPosition().target.equals(renderedCenter)) {
@@ -1570,8 +1615,8 @@ public class MapLibreMapWidget {
 		Style style = map.getStyle();
 		registerHullLabelImages(style);
 		renderedHullLabels.clear();
-		for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingClimbingGeometry) {
-			if (geometry.isLabelVisibleAt(pendingClimbingZoom) && geometry.collection != null) {
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingHullLabels) {
+			if (geometry.collection != null) {
 				renderedHullLabels.put(geometry.key, geometry);
 			}
 		}
@@ -1588,17 +1633,60 @@ public class MapLibreMapWidget {
 
 	private void registerHullLabelImages(Style style) {
 		Set<String> usedImages = new HashSet<>();
-		for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingClimbingGeometry) {
-			if (!geometry.isLabelVisibleAt(pendingClimbingZoom)) {
-				continue;
-			}
+		HashMap<String, Bitmap> newImages = new HashMap<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingHullLabels) {
 			String imageId = geometry.getLabelImageId();
 			usedImages.add(imageId);
 			if (registeredHullLabelImages.add(imageId)) {
-				style.addImage(imageId, createRelationLabelBitmap(geometry));
+				// Drawn with the geometry, see prepareClimbingGeometry, unless the style lost
+				// the image meanwhile.
+				Bitmap bitmap = pendingHullLabelBitmaps.get(imageId);
+				newImages.put(imageId,
+						bitmap != null ? bitmap : createRelationLabelBitmap(geometry));
 			}
 		}
+		if (!newImages.isEmpty()) {
+			style.addImages(newImages);
+		}
 		renderedHullLabelImages = usedImages;
+	}
+
+	/**
+	 * The crag and area relations showing their pin at the zoom: at most the limit of them,
+	 * the nearest to the center, as the pins of the POIs are limited, see
+	 * getVisiblePoisToRender.
+	 */
+	static List<ClimbingGeometryBuilder.GeometrySpec> hullLabelsToShow(
+			List<ClimbingGeometryBuilder.GeometrySpec> geometries, double zoom,
+			MapCoordinate center, int limit) {
+		List<ClimbingGeometryBuilder.GeometrySpec> labels = new ArrayList<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			if (geometry.isLabelVisibleAt(zoom)) {
+				labels.add(geometry);
+			}
+		}
+		if (labels.size() <= limit) {
+			return labels;
+		}
+		Map<ClimbingGeometryBuilder.GeometrySpec, Double> distances = new IdentityHashMap<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : labels) {
+			distances.put(geometry,
+					PinZoomWindows.distanceMeters(center, geometry.labelCoordinate));
+		}
+		// Stable, so those as far keep the order they were loaded in.
+		Collections.sort(labels, Comparator.comparingDouble(distances::get));
+		return new ArrayList<>(labels.subList(0, Math.max(limit, 0)));
+	}
+
+	private static int countHullLabels(List<ClimbingGeometryBuilder.GeometrySpec> geometries,
+	                                   double zoom) {
+		int count = 0;
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			if (geometry.isLabelVisibleAt(zoom)) {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	private Bitmap createRelationLabelBitmap(
