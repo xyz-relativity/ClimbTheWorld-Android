@@ -16,6 +16,7 @@ import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
 import com.climbtheworld.app.storage.database.OsmEntity;
 import com.climbtheworld.app.storage.database.OsmNode;
+import com.climbtheworld.app.storage.edit.RelationMembers;
 
 import org.json.JSONException;
 import org.locationtech.jts.algorithm.ConvexHull;
@@ -28,10 +29,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -74,7 +77,8 @@ public final class ClimbingGeometryBuilder {
 		// The route a climbing=route way is drawn as, null for anything else.
 		public final RouteWay route;
 
-		GeometrySpec(String key, List<MapCoordinate> coordinates, boolean polygon, int fillColor,
+		public GeometrySpec(String key, List<MapCoordinate> coordinates, boolean polygon,
+		                    int fillColor,
 		             int strokeColor, float minZoom, float maxZoom, MapCoordinate labelCoordinate,
 		             String labelName, int relationElementCount, boolean routeCountFiltered,
 		             List<GeoNode.ClimbingStyle> pinStyles,
@@ -144,6 +148,9 @@ public final class ClimbingGeometryBuilder {
 	private static final int YELLOW_FILL_COLOR =
 			ColorUtils.setAlphaComponent(0xffff00, DisplayableGeoNode.HULL_FILL_ALPHA);
 	private static final int WAY_COLOR = 0xee3c3c3c;
+	// How far around a point its areas and crags are looked for, see zoomsAt: those only
+	// touching it are found too.
+	private static final double ZOOMS_AT_MARGIN_DEGREES = 0.00005;
 
 	private final DataManager dataManager = new DataManager();
 
@@ -173,6 +180,37 @@ public final class ClimbingGeometryBuilder {
 	 */
 	public List<GeometrySpec> load(Context context, MapBounds bounds, DataManager dataManager,
 	                               OsmEntity.EntityClimbingType... types) {
+		return loadWithZooms(context, bounds, dataManager, types).geometries;
+	}
+
+	/** What a load read: the geometry, and the zooms from which the map shows the pins. */
+	public static final class Loaded {
+		public final List<GeometrySpec> geometries;
+		/**
+		 * The zooms of the area and crag relations, which their geometries have too, and of the
+		 * pins of their nodes, see PinZoomWindows.
+		 */
+		public final PinZoomWindows.Result zooms;
+
+		Loaded(List<GeometrySpec> geometries, PinZoomWindows.Result zooms) {
+			this.geometries = geometries;
+			this.zooms = zooms;
+		}
+	}
+
+	/**
+	 * The geometry of every climbing feature type in the bounds, with the zooms of the pins of
+	 * the nodes, for the map.
+	 *
+	 * @param dataManager see {@link #load(Context, MapBounds, DataManager)}
+	 */
+	public Loaded loadWithZooms(Context context, MapBounds bounds, DataManager dataManager) {
+		return loadWithZooms(context, bounds, dataManager,
+				OsmEntity.EntityClimbingType.features());
+	}
+
+	private Loaded loadWithZooms(Context context, MapBounds bounds, DataManager dataManager,
+	                             OsmEntity.EntityClimbingType... types) {
 		ClimbingRouteCounter routeCounter = ClimbingRouteCounter.forDatabase(context, dataManager);
 		// The collections of every type first, then their nodes in one read rather than one a
 		// collection.
@@ -191,6 +229,8 @@ public final class ClimbingGeometryBuilder {
 		}
 		Map<Long, OsmNode> loadedNodes = nodeIds.isEmpty() ? Collections.emptyMap()
 				: dataManager.loadNodeData(context, nodeIds);
+		PinZoomWindows.Result zooms = PinZoomWindows.compute(toSites(collections, loadedNodes,
+				ids -> dataManager.loadCollectionData(context, ids).values()));
 
 		List<GeometrySpec> result = new ArrayList<>();
 		for (OsmCollectionEntity collection : collections) {
@@ -217,9 +257,138 @@ public final class ClimbingGeometryBuilder {
 				pinGrades = ClimbingRouteCounter.pinGrades(routes);
 			}
 			addGeometry(result, collection, coordinates, routeCount, routeCountFiltered,
-					pinStyles, pinGrades, toRouteWay(collection, nodes));
+					pinStyles, pinGrades, toRouteWay(collection, nodes), zooms);
+		}
+		return new Loaded(result, zooms);
+	}
+
+	/**
+	 * The zooms of the area and crag relations at the point, and of the pins of their nodes,
+	 * as a load of the map there gives them: for centring the map on one of them, or opening
+	 * it where the pin of one of their nodes shows, without loading a view first.
+	 */
+	public static PinZoomWindows.Result zoomsAt(Context context, DataManager dataManager,
+	                                            MapCoordinate point) {
+		MapBounds bounds = new MapBounds(point.getLatitude() + ZOOMS_AT_MARGIN_DEGREES,
+				point.getLongitude() + ZOOMS_AT_MARGIN_DEGREES,
+				point.getLatitude() - ZOOMS_AT_MARGIN_DEGREES,
+				point.getLongitude() - ZOOMS_AT_MARGIN_DEGREES);
+		List<Long> ids = dataManager.loadCollectionBBox(context, bounds,
+				OsmEntity.EntityClimbingType.area, OsmEntity.EntityClimbingType.crag);
+		List<OsmCollectionEntity> collections =
+				new ArrayList<>(dataManager.loadCollectionData(context, ids).values());
+		List<Long> nodeIds = new ArrayList<>();
+		for (OsmCollectionEntity collection : collections) {
+			nodeIds.addAll(collection.osmNodes);
+		}
+		Map<Long, OsmNode> nodes = nodeIds.isEmpty() ? Collections.emptyMap()
+				: dataManager.loadNodeData(context, nodeIds);
+		return PinZoomWindows.compute(toSites(collections, nodes,
+				missing -> dataManager.loadCollectionData(context, missing).values()));
+	}
+
+	/**
+	 * The area and crag relations among the collections, as PinZoomWindows takes them. Their
+	 * zooms depend on all they hold, so the areas and crags that are their members but not
+	 * among the collections, being out of the bounds, are read for where they are; these hold
+	 * nothing in the bounds, so nothing of theirs is told.
+	 *
+	 * @param loadedNodes     the nodes of the collections, those of their members included
+	 * @param loadCollections reads the ways and relations of the IDs
+	 */
+	static List<PinZoomWindows.Site> toSites(
+			Collection<OsmCollectionEntity> collections, Map<Long, OsmNode> loadedNodes,
+			Function<List<Long>, Collection<OsmCollectionEntity>> loadCollections) {
+		Map<Long, OsmCollectionEntity> sites = new LinkedHashMap<>();
+		for (OsmCollectionEntity collection : collections) {
+			if (isSite(collection)) {
+				sites.put(collection.osmID, collection);
+			}
+		}
+		Map<Long, List<Long>> memberIds = new HashMap<>();
+		Set<Long> missing = new HashSet<>();
+		for (OsmCollectionEntity site : sites.values()) {
+			List<Long> members =
+					RelationMembers.relationRefs(RelationMembers.of(site.jsonNodeInfo));
+			memberIds.put(site.osmID, members);
+			for (Long member : members) {
+				if (!sites.containsKey(member)) {
+					missing.add(member);
+				}
+			}
+		}
+		Map<Long, OsmCollectionEntity> outside = new HashMap<>();
+		if (!missing.isEmpty()) {
+			for (OsmCollectionEntity collection : loadCollections.apply(new ArrayList<>(missing))) {
+				// One without any node stored is nowhere: no pin to stand apart from.
+				if (isSite(collection) && hasLocation(collection)) {
+					outside.put(collection.osmID, collection);
+				}
+			}
+		}
+
+		List<PinZoomWindows.Site> result = new ArrayList<>();
+		for (OsmCollectionEntity site : sites.values()) {
+			List<String> children = new ArrayList<>();
+			Set<Long> memberNodes = new HashSet<>();
+			for (Long memberId : memberIds.get(site.osmID)) {
+				OsmCollectionEntity member = sites.get(memberId);
+				if (member == null) {
+					member = outside.get(memberId);
+				}
+				if (member != null && member != site) {
+					children.add(siteKey(memberId));
+					memberNodes.addAll(member.osmNodes);
+				}
+			}
+			List<MapCoordinate> routeStarts = new ArrayList<>();
+			for (Long nodeId : site.osmNodes) {
+				OsmNode node = loadedNodes.get(nodeId);
+				if (node != null && !memberNodes.contains(nodeId) && isRouteStart(node)) {
+					routeStarts.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
+				}
+			}
+			result.add(toSite(site, children, routeStarts, site.osmNodes));
+		}
+		for (OsmCollectionEntity site : outside.values()) {
+			result.add(toSite(site, Collections.emptyList(), Collections.emptyList(),
+					Collections.emptyList()));
 		}
 		return result;
+	}
+
+	private static PinZoomWindows.Site toSite(OsmCollectionEntity site, List<String> children,
+	                                          List<MapCoordinate> routeStarts,
+	                                          Collection<Long> nodes) {
+		MapCoordinate center = DataManager.collectionCenter(site);
+		MapCoordinate south = new MapCoordinate(site.bBoxSouth, center.getLongitude());
+		MapCoordinate north = new MapCoordinate(site.bBoxNorth, center.getLongitude());
+		MapCoordinate west = new MapCoordinate(center.getLatitude(), site.bBoxWest);
+		MapCoordinate east = new MapCoordinate(center.getLatitude(), site.bBoxEast);
+		double size = Math.max(PinZoomWindows.distanceMeters(south, north),
+				PinZoomWindows.distanceMeters(west, east));
+		return new PinZoomWindows.Site(siteKey(site.osmID),
+				site.entityClimbingType == OsmEntity.EntityClimbingType.area, center, size,
+				children, routeStarts, nodes);
+	}
+
+	/** @return whether the collection is an area or crag relation, which has zooms of its own */
+	private static boolean isSite(OsmCollectionEntity collection) {
+		return collection.osmType == OsmEntity.EntityOsmType.relation
+				&& (collection.entityClimbingType == OsmEntity.EntityClimbingType.area
+				|| collection.entityClimbingType == OsmEntity.EntityClimbingType.crag)
+				&& !isRouteRelation(collection);
+	}
+
+	/** @return whether the collection has a bounding box, see OsmCollectionEntity.computeCache */
+	private static boolean hasLocation(OsmCollectionEntity collection) {
+		return collection.bBoxNorth != 0 || collection.bBoxSouth != 0
+				|| collection.bBoxEast != 0 || collection.bBoxWest != 0;
+	}
+
+	/** The key of an area or crag relation among the sites of PinZoomWindows. */
+	public static String siteKey(long relationId) {
+		return Long.toString(relationId);
 	}
 
 	/**
@@ -458,9 +627,9 @@ public final class ClimbingGeometryBuilder {
 
 	/** The line of a feature mapped as a way, in the colour; see {@link #toRouteWay} for route. */
 	private GeometrySpec wayLine(OsmCollectionEntity collection, List<MapCoordinate> coordinates,
-	                             int color, RouteWay route) {
+	                             int color, RouteWay route, PinZoomWindows.Result zooms) {
 		return new GeometrySpec(geometryKey(collection), coordinates, false, 0, color,
-				wayMinZoom(collection), 0, null, null, 0, false, Collections.emptyList(),
+				wayMinZoom(collection, zooms), 0, null, null, 0, false, Collections.emptyList(),
 				Collections.emptySortedMap(), 0, collection, route);
 	}
 
@@ -525,15 +694,35 @@ public final class ClimbingGeometryBuilder {
 	                 List<MapCoordinate> coordinates, int relationElementCountOverride,
 	                 boolean routeCountFiltered, Collection<GeoNode.ClimbingStyle> pinStyles,
 	                 SortedMap<Integer, Integer> pinGrades, RouteWay route) {
+		addGeometry(result, collection, coordinates, relationElementCountOverride,
+				routeCountFiltered, pinStyles, pinGrades, route, PinZoomWindows.Result.EMPTY);
+	}
+
+	/**
+	 * @param zooms the zooms of the area and crag relations and of the pins of their nodes, see
+	 *              PinZoomWindows: the hull of an area or crag relation shows from where its
+	 *              pin does, and its pin up to where it hands over to what it holds; a way
+	 *              shows with the pins of its nodes. An area or crag without zooms of its own
+	 *              shows from the level of its kind to the next
+	 */
+	void addGeometry(List<GeometrySpec> result, OsmCollectionEntity collection,
+	                 List<MapCoordinate> coordinates, int relationElementCountOverride,
+	                 boolean routeCountFiltered, Collection<GeoNode.ClimbingStyle> pinStyles,
+	                 SortedMap<Integer, Integer> pinGrades, RouteWay route,
+	                 PinZoomWindows.Result zooms) {
 		// Route relations, such as the pitches of a multi-pitch route, get no hull, as in the AR
 		// view.
 		if (isRouteRelation(collection)) {
 			return;
 		}
+		PinZoomWindows.Window window = collection.osmType == OsmEntity.EntityOsmType.relation
+				? zooms.window(siteKey(collection.osmID)) : null;
 		switch (collection.entityClimbingType) {
 			case area:
 				addHullPolygon(result, collection, coordinates, AREA_FILL_COLOR, HULL_OUTLINE_COLOR,
-						AREA_PADDING_DEGREES, MapZoomLevels.AREA_MIN, 0, MapZoomLevels.CRAG_MIN,
+						AREA_PADDING_DEGREES,
+						window != null ? window.start : MapZoomLevels.AREA_MIN, 0,
+						window != null ? window.handover : MapZoomLevels.CRAG_MIN,
 						relationElementCountOverride, routeCountFiltered, pinStyles, pinGrades);
 				break;
 			case route:
@@ -541,22 +730,24 @@ public final class ClimbingGeometryBuilder {
 					// In the colour of its grade, as in the AR view.
 					result.add(wayLine(collection, coordinates, route != null
 							? ColorUtils.setAlphaComponent(route.color, DisplayableGeoNode.LINE_ALPHA)
-							: WAY_COLOR, route));
+							: WAY_COLOR, route, zooms));
 				}
 				break;
 			case crag:
 				if (collection.osmType == OsmEntity.EntityOsmType.way) {
-					result.add(wayLine(collection, coordinates, WAY_COLOR, null));
+					result.add(wayLine(collection, coordinates, WAY_COLOR, null, zooms));
 				} else {
 					addHullPolygon(result, collection, coordinates, CRAG_FILL_COLOR,
-							HULL_OUTLINE_COLOR, CRAG_PADDING_DEGREES, MapZoomLevels.CRAG_MIN, 0,
-							MapZoomLevels.POI_AND_ROUTE_MIN, relationElementCountOverride,
-							routeCountFiltered, pinStyles, pinGrades);
+							HULL_OUTLINE_COLOR, CRAG_PADDING_DEGREES,
+							window != null ? window.start : MapZoomLevels.CRAG_MIN, 0,
+							window != null ? window.handover : MapZoomLevels.POI_AND_ROUTE_MIN,
+							relationElementCountOverride, routeCountFiltered, pinStyles,
+							pinGrades);
 				}
 				break;
 			case artificial:
 				if (collection.osmType == OsmEntity.EntityOsmType.way) {
-					result.add(wayLine(collection, coordinates, WAY_COLOR, null));
+					result.add(wayLine(collection, coordinates, WAY_COLOR, null, zooms));
 				} else {
 					addHullPolygon(result, collection, coordinates, YELLOW_FILL_COLOR,
 							HULL_OUTLINE_COLOR, OTHER_PADDING_DEGREES, MapZoomLevels.AREA_MIN, 0, 0, -1,
@@ -569,12 +760,14 @@ public final class ClimbingGeometryBuilder {
 	}
 
 	/**
-	 * Ways are drawn only while their POIs are: gyms from the area level, everything else from the
-	 * POI level (see MapLibreMapWidget#isPoiVisibleAtZoom).
+	 * Ways are drawn only while their POIs are: gyms from the area level, everything else from
+	 * where the pin of the first of its nodes shows, the POI level for nodes in no crag or area
+	 * (see MapLibreMapWidget#isPoiVisibleAtZoom).
 	 */
-	private static float wayMinZoom(OsmCollectionEntity collection) {
+	private static float wayMinZoom(OsmCollectionEntity collection,
+	                                PinZoomWindows.Result zooms) {
 		return collection.entityClimbingType == OsmEntity.EntityClimbingType.artificial
-				? MapZoomLevels.AREA_MIN : MapZoomLevels.POI_AND_ROUTE_MIN;
+				? MapZoomLevels.AREA_MIN : zooms.wayZoom(collection.osmNodes);
 	}
 
 	private void addHullPolygon(List<GeometrySpec> result, OsmCollectionEntity collection,

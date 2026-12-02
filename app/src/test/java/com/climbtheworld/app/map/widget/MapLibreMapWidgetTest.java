@@ -7,7 +7,10 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.climbtheworld.app.map.DisplayableGeoNode;
+import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.model.MapZoomLevels;
+import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
+import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.DataManager;
@@ -64,6 +67,99 @@ public class MapLibreMapWidgetTest {
 
 		assertTrue(MapLibreMapWidget.isPoiVisibleAtZoom(crag,
 				MapZoomLevels.POI_AND_ROUTE_MIN));
+	}
+
+	@Test
+	public void nodeOfACragShowsFromWhereTheCragHandsOver() throws Exception {
+		GeoNode route = nodeWithTags(new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom"));
+		GeoNode gym = nodeWithTags(new JSONObject()
+				.put("sport", "climbing")
+				.put("leisure", "sports_centre"));
+
+		// Sooner than the nodes in no crag, for a crag of few routes.
+		assertTrue(MapLibreMapWidget.isPoiVisibleAtZoom(route, 16, 16f));
+		assertFalse(MapLibreMapWidget.isPoiVisibleAtZoom(route, 15.9, 16f));
+		// Later, for a crowded one.
+		assertFalse(MapLibreMapWidget.isPoiVisibleAtZoom(route,
+				MapZoomLevels.POI_AND_ROUTE_MIN, 19.5f));
+		assertTrue(MapLibreMapWidget.isPoiVisibleAtZoom(route, 19.5, 19.5f));
+		// One in no crag, as before.
+		assertFalse(MapLibreMapWidget.isPoiVisibleAtZoom(route, 17.9, null));
+		assertTrue(MapLibreMapWidget.isPoiVisibleAtZoom(route,
+				MapZoomLevels.POI_AND_ROUTE_MIN, null));
+		// A gym shows from the area level wherever it is.
+		assertTrue(MapLibreMapWidget.isPoiVisibleAtZoom(gym, MapZoomLevels.AREA_MIN, 19.5f));
+	}
+
+	@Test
+	public void pinsOfARouteWayShowWithItsLine() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode bottom = node(nodes, 11L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom")
+				.put("name", "Sport 400"));
+		OsmNode top = node(nodes, 12L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_top"));
+		OsmNode loose = node(nodes, 13L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom")
+				.put("name", "Loose"));
+		OsmNode crowded = node(nodes, 14L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom")
+				.put("name", "Crowded"));
+		OsmCollectionEntity way = routeWay(bottom, top);
+		RouteWay route = RouteWay.fromWay(way, nodes);
+		// The crag lists the bottom only; another, of routes 2 m apart, the crowded node.
+		PinZoomWindows.Result zooms = PinZoomWindows.compute(Arrays.asList(
+				new PinZoomWindows.Site("crag", false, new MapCoordinate(46.2259683, -73.7403424),
+						60, Collections.emptyList(), routeStarts(0.00025, 4),
+						Collections.singletonList(11L)),
+				new PinZoomWindows.Site("crowded", false,
+						new MapCoordinate(46.2259683, -73.7403424), 10, Collections.emptyList(),
+						routeStarts(0.000025, 6), Collections.singletonList(14L)),
+				// Each the only crag of its area, so that it hands over as its own routes say.
+				new PinZoomWindows.Site("area", true, new MapCoordinate(46.2259683, -73.7403424),
+						0, Collections.singletonList("crag"), Collections.emptyList(),
+						Collections.emptyList()),
+				new PinZoomWindows.Site("crowdedArea", true,
+						new MapCoordinate(46.2259683, -73.7403424), 0,
+						Collections.singletonList("crowded"), Collections.emptyList(),
+						Collections.emptyList())));
+		float cragHandsOver = zooms.window("crag").handover;
+		assertTrue(cragHandsOver < MapZoomLevels.POI_AND_ROUTE_MIN);
+		// The line shows with the first of its nodes, see ClimbingGeometryBuilder.wayMinZoom.
+		ClimbingGeometryBuilder.GeometrySpec line = new ClimbingGeometryBuilder.GeometrySpec(
+				"route|way|1", route.path, false, 0, route.color, cragHandsOver, 0, null, null,
+				0, false, Collections.emptyList(), Collections.emptySortedMap(), 0, way, route);
+		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
+		pois.put(bottom.osmID, new DisplayableGeoNode(new GeoNode(bottom.jsonNodeInfo)));
+		pois.put(loose.osmID, new DisplayableGeoNode(new GeoNode(loose.jsonNodeInfo)));
+		pois.put(crowded.osmID, new DisplayableGeoNode(new GeoNode(crowded.jsonNodeInfo)));
+		MapLibreMapWidget.addRouteTop(pois, route);
+
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(pois.values(), zooms,
+				Collections.singletonList(line), Collections.emptyMap());
+
+		assertEquals(cragHandsOver, minZooms.get(bottom.osmID), 0);
+		// The top is in no crag, and goes with the route.
+		assertEquals(cragHandsOver, minZooms.get(top.osmID), 0);
+		// One in no crag shows from the POI level, as those not told.
+		assertFalse(minZooms.containsKey(loose.osmID));
+		assertEquals(zooms.window("crowded").handover, minZooms.get(crowded.osmID), 0);
+		assertTrue(minZooms.get(crowded.osmID) > MapZoomLevels.POI_AND_ROUTE_MIN);
+	}
+
+	/** Route starts in a row to the east, that many degrees from one to the next. */
+	private static List<MapCoordinate> routeStarts(double stepDegrees, int count) {
+		List<MapCoordinate> starts = new ArrayList<>();
+		for (int index = 0; index < count; index++) {
+			starts.add(new MapCoordinate(46.2259683, -73.7403424 + index * stepDegrees));
+		}
+		return starts;
 	}
 
 	@Test

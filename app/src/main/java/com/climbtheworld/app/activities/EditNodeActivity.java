@@ -37,6 +37,7 @@ import com.climbtheworld.app.map.editor.SpinnerMarkerArrayAdapter;
 import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.MapLibreMapWidget;
+import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.sensors.location.DeviceLocationManager;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.sensors.pressure.Barometer;
@@ -138,6 +139,9 @@ public class EditNodeActivity extends MapWidgetActivity implements ITagsEvents {
 	private static final int REQUEST_ADVANCED_EDITOR = 0;
 	private static final int REQUEST_CRAG_EDITOR = 1;
 	public static final double MAP_EDIT_ZOOM_LEVEL = 18;
+	// The zoom the map opens at: MAP_EDIT_ZOOM_LEVEL, or closer in for a node of a crag whose
+	// pins only show from there, see PinZoomWindows, so that the node is among its neighbours.
+	private volatile double mapEditZoom = MAP_EDIT_ZOOM_LEVEL;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -190,7 +194,7 @@ public class EditNodeActivity extends MapWidgetActivity implements ITagsEvents {
 					moveNode(latitude, longitude);
 					// To find the node there when going back to the map.
 					mapWidget.centerOnLocation(new MapCoordinate(latitude, longitude,
-							editNode.elevationMeters), MAP_EDIT_ZOOM_LEVEL);
+							editNode.elevationMeters), mapEditZoom);
 				});
 		arPlacement.restore(savedInstanceState);
 		// Opened from the A.R. view; made again, it goes by what it showed.
@@ -229,6 +233,10 @@ public class EditNodeActivity extends MapWidgetActivity implements ITagsEvents {
 						if (osmNode == null) {
 							return null;
 						}
+						mapEditZoom = Math.max(MAP_EDIT_ZOOM_LEVEL, ClimbingGeometryBuilder.zoomsAt(
+								EditNodeActivity.this, new DataManager(), new MapCoordinate(
+										osmNode.decimalLatitude, osmNode.decimalLongitude))
+								.nodeZoom(poiId));
 						try {
 							// A copy, so that leaving without saving changes nothing.
 							GeoNode node = new GeoNode(new JSONObject(osmNode.jsonNodeInfo.toString()));
@@ -281,7 +289,7 @@ public class EditNodeActivity extends MapWidgetActivity implements ITagsEvents {
 	private void centerOnNode() {
 		mapWidget.centerOnLocation(new MapCoordinate(
 				editNode.decimalLatitude, editNode.decimalLongitude, editNode.elevationMeters),
-				MAP_EDIT_ZOOM_LEVEL);
+				mapEditZoom);
 	}
 
 	private void buildPopupMenu() {

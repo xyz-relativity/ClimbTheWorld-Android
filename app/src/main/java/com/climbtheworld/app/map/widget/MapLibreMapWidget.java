@@ -61,6 +61,7 @@ import com.climbtheworld.app.map.style.MapStyleRegistry;
 import com.climbtheworld.app.map.style.TerrainShading;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
+import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
 import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.map.widget.climbing.RouteStandIn;
@@ -113,6 +114,7 @@ import org.maplibre.geojson.Feature;
 import org.maplibre.geojson.Point;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -246,6 +248,9 @@ public class MapLibreMapWidget {
 	private List<ClimbingGeometryBuilder.GeometrySpec> pendingClimbingGeometry =
 			Collections.emptyList();
 	private String pendingHullGeoJson = EMPTY_FEATURE_COLLECTION;
+	// The features of the pins of the crag and area relations showing them, which go on the map
+	// with the other pins prepared for the same zoom, see publishPoiFeatures, so that one never
+	// shows along with those of what it holds.
 	private List<String> pendingHullLabelFeatures = Collections.emptyList();
 	private List<String> renderedHullLabelFeatures = Collections.emptyList();
 	private String pendingWayGeoJson = EMPTY_FEATURE_COLLECTION;
@@ -262,6 +267,10 @@ public class MapLibreMapWidget {
 	private Set<Float> displayZoomLevels = Collections.emptySet();
 	// The route relations loaded, by the IDs of their pitches, see isRouteGhost.
 	private Map<Long, RouteRelation> loadedPitchRoutes = Collections.emptyMap();
+	// The zoom from which the pin of each loaded POI shows, by marker ID, for those showing
+	// before POI_RENDER_MIN_ZOOM_LEVEL or after: the nodes of a crag or area show from where it
+	// hands over to them, see PinZoomWindows and poiMinZooms.
+	private volatile Map<Long, Float> loadedPoiMinZooms = Collections.emptyMap();
 	private MapLibreMap map;
 	private UiRelatedTask<Boolean> updateTask;
 	private int markerRenderGeneration;
@@ -404,9 +413,55 @@ public class MapLibreMapWidget {
 	}
 
 	static boolean isPoiVisibleAtZoom(GeoNode poi, double zoom) {
-		return zoom >= POI_RENDER_MIN_ZOOM_LEVEL
+		return isPoiVisibleAtZoom(poi, zoom, null);
+	}
+
+	/**
+	 * @param minZoom the zoom from which the pin of the POI shows, see poiMinZooms; null for one
+	 *                showing from POI_RENDER_MIN_ZOOM_LEVEL, as the nodes in no crag or area
+	 */
+	static boolean isPoiVisibleAtZoom(GeoNode poi, double zoom, Float minZoom) {
+		return zoom >= (minZoom != null ? minZoom : POI_RENDER_MIN_ZOOM_LEVEL)
 				|| (zoom >= MapZoomLevels.AREA_MIN
 				&& poi.getNodeType() == OsmEntity.EntityClimbingType.artificial);
+	}
+
+	/**
+	 * The zoom from which the pin of each POI shows, by marker ID, for those of the nodes of a
+	 * crag or area, which show from where it hands over to them. A route mapped as a way shows
+	 * whole, its line, its bottom and its top alike, from where its line does, see
+	 * PinZoomWindows.Result.wayZoom: its top goes with it, as a crag often lists only where the
+	 * route starts. A route relation shows its start and its top with the last of its pitches.
+	 *
+	 * @param pitchRoutes the route relations by the IDs of their pitches
+	 */
+	static Map<Long, Float> poiMinZooms(Collection<DisplayableGeoNode> pois,
+	                                    PinZoomWindows.Result zooms,
+	                                    List<ClimbingGeometryBuilder.GeometrySpec> geometries,
+	                                    Map<Long, RouteRelation> pitchRoutes) {
+		Map<Long, Float> result = new HashMap<>();
+		for (DisplayableGeoNode poi : pois) {
+			if (isNode(poi.geoNode)) {
+				float zoom = zooms.nodeZoom(poi.geoNode.osmID);
+				if (zoom != POI_RENDER_MIN_ZOOM_LEVEL) {
+					result.put(markerId(poi.geoNode), zoom);
+				}
+			}
+		}
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			if (geometry.route == null) {
+				continue;
+			}
+			RouteRelation routeRelation = pitchRoutes.get(geometry.collection.osmID);
+			if (routeRelation != null) {
+				result.merge(markerId(routeRelation.start), geometry.minZoom, Math::max);
+				result.merge(markerId(routeRelation.top), geometry.minZoom, Math::max);
+			} else {
+				result.put(markerId(geometry.route.bottom), geometry.minZoom);
+				result.put(markerId(geometry.route.top), geometry.minZoom);
+			}
+		}
+		return result;
 	}
 
 	private static long markerId(GeoNode poi) {
@@ -1149,8 +1204,10 @@ public class MapLibreMapWidget {
 				// first: its collections and their nodes are most of what the pins, the route
 				// relations and the route numbers read.
 				CachedDataManager data = new CachedDataManager();
+				ClimbingGeometryBuilder.Loaded loadedGeometry =
+						climbingGeometryBuilder.loadWithZooms(parent, loadBounds, data);
 				List<ClimbingGeometryBuilder.GeometrySpec> climbingGeometry =
-						climbingGeometryBuilder.load(parent, loadBounds, data);
+						loadedGeometry.geometries;
 				// A cancelled load stops at its next step, so that the load replacing it, or the
 				// map of the next screen, gets the map thread sooner. What it returns is dropped,
 				// see UiRelatedTask, and what it leaves half loaded is loaded again by the load
@@ -1194,9 +1251,14 @@ public class MapLibreMapWidget {
 							addRouteTop(visiblePois, geometry.route);
 						}
 					}
+					Map<Long, Float> poiMinZooms = poiMinZooms(visiblePois.values(),
+							loadedGeometry.zooms, pendingClimbingGeometry, pitchRoutes);
+					loadedPoiMinZooms = poiMinZooms;
 					Set<Float> zoomLevels =
 							ClimbingGeometryBuilder.zoomLevels(pendingClimbingGeometry);
-					// Where the pins show, and where the clusters stand in for them.
+					// Where the pins show, those of the nodes of each crag and area at a zoom of
+					// their own, and where the clusters stand in for them.
+					zoomLevels.addAll(poiMinZooms.values());
 					zoomLevels.add(MapZoomLevels.POI_AND_ROUTE_MIN);
 					zoomLevels.add(MapZoomLevels.AREA_MIN);
 					displayZoomLevels = zoomLevels;
@@ -1596,8 +1658,9 @@ public class MapLibreMapWidget {
 	private List<DisplayableGeoNode> getVisiblePoisToRender() {
 		double zoom = map.getCameraPosition().zoom;
 		List<DisplayableGeoNode> pois = new ArrayList<>();
+		Map<Long, Float> minZooms = loadedPoiMinZooms;
 		for (DisplayableGeoNode poi : visiblePois.values()) {
-			if (isPoiVisibleAtZoom(poi.geoNode, zoom)) {
+			if (isPoiVisibleAtZoom(poi.geoNode, zoom, minZooms.get(markerId(poi.geoNode)))) {
 				pois.add(poi);
 			}
 		}

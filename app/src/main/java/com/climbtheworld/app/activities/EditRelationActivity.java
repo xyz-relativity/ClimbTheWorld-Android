@@ -25,7 +25,9 @@ import com.climbtheworld.app.map.editor.RelationMemberList;
 import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.MapLibreMapWidget;
+import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
+import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
 import com.climbtheworld.app.sensors.location.DeviceLocationManager;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.storage.DataManager;
@@ -142,15 +144,18 @@ public class EditRelationActivity extends MapWidgetActivity {
 		final Map<String, ClimbingRouteCounter.RouteSummary> routes;
 		final String highlightedKey;
 		final List<OsmCollectionEntity> editedParents;
+		// The zoom the map opens at, see mapZoom.
+		final double mapZoom;
 
 		Loaded(OsmCollectionEntity relation, Map<String, OsmEntity> members,
 		       Map<String, ClimbingRouteCounter.RouteSummary> routes, String highlightedKey,
-		       List<OsmCollectionEntity> editedParents) {
+		       List<OsmCollectionEntity> editedParents, double mapZoom) {
 			this.relation = relation;
 			this.members = members;
 			this.routes = routes;
 			this.highlightedKey = highlightedKey;
 			this.editedParents = editedParents;
+			this.mapZoom = mapZoom;
 		}
 	}
 
@@ -246,13 +251,15 @@ public class EditRelationActivity extends MapWidgetActivity {
 						List<OsmCollectionEntity> editedParents = parents(intent);
 						String memberJson = intent.getStringExtra(EXTRA_MEMBER_JSON);
 						if (memberJson == null) {
-							return new Loaded(loaded, members, routes, null, editedParents);
+							return new Loaded(loaded, members, routes, null, editedParents,
+									mapZoom(loaded));
 						}
 						// The member as its editor has it, which may not be stored yet.
 						OsmEntity member = fromJson(new JSONObject(memberJson));
 						String key = RelationMembers.key(member.osmType.name(), member.osmID);
 						members.put(key, member);
-						return new Loaded(loaded, members, routes, key, editedParents);
+						return new Loaded(loaded, members, routes, key, editedParents,
+								mapZoom(loaded));
 					}
 					OsmEntity stored = store.load(EntityOsmType.relation,
 							intent.getLongExtra(EXTRA_RELATION_ID, 0));
@@ -262,7 +269,7 @@ public class EditRelationActivity extends MapWidgetActivity {
 					OsmCollectionEntity loaded = (OsmCollectionEntity) stored;
 					Map<String, OsmEntity> members = store.loadMembers(loaded.getMembers());
 					return new Loaded(loaded, members, countRoutes(members), null,
-							Collections.emptyList());
+							Collections.emptyList(), mapZoom(loaded));
 				} catch (JSONException e) {
 					return null;
 				}
@@ -279,6 +286,22 @@ public class EditRelationActivity extends MapWidgetActivity {
 				buildUi(loaded);
 			}
 		}));
+	}
+
+	/**
+	 * The zoom the map opens at: where the stored relation hands over to what it holds, see
+	 * PinZoomWindows, so that the pins of its members show and can be told from those to add;
+	 * MAP_ZOOM_LEVEL for one not stored yet, which has no place of its own.
+	 */
+	private double mapZoom(OsmCollectionEntity loaded) {
+		if (loaded.bBoxNorth == 0 && loaded.bBoxSouth == 0 && loaded.bBoxEast == 0
+				&& loaded.bBoxWest == 0) {
+			return MAP_ZOOM_LEVEL;
+		}
+		PinZoomWindows.Window window = ClimbingGeometryBuilder.zoomsAt(this, new DataManager(),
+						DataManager.collectionCenter(loaded))
+				.window(ClimbingGeometryBuilder.siteKey(loaded.osmID));
+		return window != null ? window.handover : MAP_ZOOM_LEVEL;
 	}
 
 	private void buildUi(Loaded loaded) {
@@ -302,7 +325,7 @@ public class EditRelationActivity extends MapWidgetActivity {
 
 		GeoNode located = locatedRelation();
 		mapWidget.centerOnLocation(new MapCoordinate(
-				located.decimalLatitude, located.decimalLongitude, 0), MAP_ZOOM_LEVEL);
+				located.decimalLatitude, located.decimalLongitude, 0), loaded.mapZoom);
 		updateMapMarkers();
 		// Not again when the advanced editor hands the tags back: its changes are the user's.
 		JSONObject loadedEdit = currentEdits();

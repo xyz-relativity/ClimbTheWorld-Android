@@ -22,6 +22,8 @@ import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.model.MapZoomLevels;
 import com.climbtheworld.app.map.widget.MapLibreMapWidget;
+import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
+import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
 import com.climbtheworld.app.sensors.location.DeviceLocationManager;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.storage.DataManager;
@@ -260,15 +262,25 @@ public class MapActivity extends MapWidgetActivity implements ConfigFragment.OnC
 
 	/**
 	 * Fits the outline of a crag or area mapped as a relation, at a zoom where the map shows its
-	 * label. Any other relation, such as a multi-pitch route, which that zoom would leave out, or
-	 * one not stored, is centered on at the location.
+	 * pin: between the zooms of its own, see PinZoomWindows. Any other relation, such as a
+	 * multi-pitch route, which that zoom would leave out, or one not stored, is centered on at the
+	 * location.
 	 */
 	private void fitOutline(final long relationId, final MapCoordinate location) {
 		Constants.DB_EXECUTOR.execute(new UiRelatedTask<OsmCollectionEntity>() {
+			// The zooms of the relation, or null for one that has none of its own.
+			private PinZoomWindows.Window window;
+
 			@Override
 			protected OsmCollectionEntity doWork() {
-				return dataManager.loadCollection(MapActivity.this,
+				OsmCollectionEntity collection = dataManager.loadCollection(MapActivity.this,
 						OsmEntity.EntityOsmType.relation, relationId);
+				if (collection != null) {
+					window = ClimbingGeometryBuilder.zoomsAt(MapActivity.this, dataManager,
+									DataManager.collectionCenter(collection))
+							.window(ClimbingGeometryBuilder.siteKey(relationId));
+				}
+				return collection;
 			}
 
 			@Override
@@ -284,9 +296,12 @@ public class MapActivity extends MapWidgetActivity implements ConfigFragment.OnC
 					centerOnLocation(location);
 					return;
 				}
-				double minZoom = isArea ? MapZoomLevels.AREA_MIN : MapZoomLevels.CRAG_MIN;
-				// Labels hide at the next detail level, so stay just below it.
-				double maxZoom = (isArea ? MapZoomLevels.CRAG_MIN : MapZoomLevels.POI_AND_ROUTE_MIN) - 0.5;
+				double minZoom = window != null ? window.start
+						: isArea ? MapZoomLevels.AREA_MIN : MapZoomLevels.CRAG_MIN;
+				double handover = window != null ? window.handover
+						: isArea ? MapZoomLevels.CRAG_MIN : MapZoomLevels.POI_AND_ROUTE_MIN;
+				// The pin goes where what the relation holds shows, so stay just below it.
+				double maxZoom = Math.max(minZoom, handover - 0.5);
 				mapWidget.centerOnBounds(new MapBounds(collection.bBoxNorth, collection.bBoxEast,
 						collection.bBoxSouth, collection.bBoxWest), minZoom, maxZoom);
 			}
