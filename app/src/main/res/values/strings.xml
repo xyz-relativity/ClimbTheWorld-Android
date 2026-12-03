@@ -311,6 +311,11 @@
     <string name="use_mobile_data_for_map_description">Use mobile internet to download map tiles and terrain elevation (recommended).</string>
     <string name="use_mobile_data_for_routes">Nodes data download over mobile data</string>
     <string name="use_mobile_data_for_routes_description">Use mobile internet for node data download (use wifi if possible).</string>
+    <string name="map_cache_size">Map cache size</string>
+    <string name="map_cache_size_description">Space kept on the phone for the map tiles and terrain already seen, so the maps show them again without internet. Once it is full, those seen the longest ago are dropped first.</string>
+    <!-- A size in megabytes or gigabytes, as the map cache size slider shows it. -->
+    <string name="size_megabytes">%1$d MB</string>
+    <string name="size_gigabytes">%1$d GB</string>
     <string name="visible_route_count_limit">Maximum routes visible</string>
     <string name="visible_route_count_limit_description">The maximum number of routes shown.</string>
     <string name="visible_route_dist_limit">Maximum visibility distance (m)</string>
@@ -322,6 +327,7 @@
     <!-- The A.R. section, under the "Augmented Reality" group or the dialog titled ar_settings. -->
     <string name="ar_display_settings">Display</string>
     <string name="mobile_data_settings">Mobile Data</string>
+    <string name="map_cache_settings">Map Cache</string>
     <!-- Groups of the settings screen, by the part of the app they control. -->
     <string name="settings_group_general">General Settings</string>
     <string name="settings_group_downloads">Downloads</string>

@@ -10,6 +10,7 @@ import com.climbtheworld.app.augmentedreality.HorizonMode;
 import com.climbtheworld.app.converter.tools.LengthSystem;
 import com.climbtheworld.app.converter.tools.TemperatureSystem;
 import com.climbtheworld.app.converter.tools.WeightSystem;
+import com.climbtheworld.app.map.widget.MapCacheSize;
 import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmEntity;
 import com.climbtheworld.app.utils.constants.UIConstants;
@@ -343,6 +344,9 @@ public class Configs {
 				R.string.use_mobile_data_for_map_description, "useMobileDataForMap", true),
 		useMobileDataForRoutes(R.string.use_mobile_data_for_routes,
 				R.string.use_mobile_data_for_routes_description, "useMobileDataForRoutes", false),
+		// The size of MapLibre's tile cache, in megabytes, see MapLibreMapWidget.applyCacheSize.
+		mapCacheSizeMb(R.string.map_cache_size, R.string.map_cache_size_description,
+				"mapCacheSizeMb", MapCacheSize.DEFAULT_MB, MapCacheSize.MIN_MB, MapCacheSize.MAX_MB),
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
 		mapStyleId(-1, -1, "mapStyleId", "openfreemap-liberty"),
