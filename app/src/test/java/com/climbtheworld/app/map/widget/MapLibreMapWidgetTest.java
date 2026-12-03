@@ -154,6 +154,42 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
+	public void anEditedCragGoesInTheMiddleOfItsHullAsTheMapPutsItsPin() throws Exception {
+		OsmCollectionEntity crag = new OsmCollectionEntity(new JSONObject()
+				.put("id", 5L)
+				.put("type", "relation")
+				.put("members", new JSONArray())
+				.put("tags", new JSONObject()
+						.put("type", "site")
+						.put("sport", "climbing")
+						.put("climbing", "crag")
+						.put("name", "Crag")));
+		MapCoordinate hullMiddle = new MapCoordinate(45, 26);
+		ClimbingGeometryBuilder.GeometrySpec hull = new ClimbingGeometryBuilder.GeometrySpec(
+				"crag|relation|5", Arrays.asList(new MapCoordinate(45, 25.999),
+				new MapCoordinate(45.001, 26), new MapCoordinate(45, 26.001)), true, 0, 0, 12, 0,
+				hullMiddle, "Crag", 3, false, Collections.emptyList(),
+				Collections.emptySortedMap(), 15, crag, null);
+		Map<String, ClimbingGeometryBuilder.GeometrySpec> hulls =
+				MapLibreMapWidget.hullsByCollection(Collections.singletonList(hull));
+		// Its pin, placed in the middle of its members, a little off the hull's middle.
+		GeoNode pin = new GeoNode(crag.jsonNodeInfo);
+		pin.updatePOILocation(45.0002, 26.0003, 0);
+		// A node of the same ID, as nodes and relations number apart.
+		GeoNode node = new GeoNode(new JSONObject().put("type", "node").put("id", 5L)
+				.put("lat", 45.1).put("lon", 26.1));
+
+		assertSame(hullMiddle, MapLibreMapWidget.editMarkerLocation(pin, hulls));
+		MapCoordinate nodePlace = MapLibreMapWidget.editMarkerLocation(node, hulls);
+		assertEquals(45.1, nodePlace.getLatitude(), 0);
+		assertEquals(26.1, nodePlace.getLongitude(), 0);
+		// Not loaded: where it is.
+		MapCoordinate own = MapLibreMapWidget.editMarkerLocation(pin, Collections.emptyMap());
+		assertEquals(45.0002, own.getLatitude(), 0);
+		assertEquals(26.0003, own.getLongitude(), 0);
+	}
+
+	@Test
 	public void relationPinsAreLimitedToTheNearestToTheMiddleOfTheMap() {
 		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
 		// Crags in no area in a row to the east, showing from the area level, and one whose

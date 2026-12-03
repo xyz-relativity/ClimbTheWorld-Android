@@ -422,6 +422,50 @@ public class ClimbingGeometryBuilderTest {
 				ghost(outline))));
 	}
 
+	@Test
+	public void theMapCentresOnACragOrAreaWithinTheZoomsOfItsPin() throws Exception {
+		PinZoomWindows.Result zooms = PinZoomWindows.compute(Collections.singletonList(
+				new PinZoomWindows.Site(ClimbingGeometryBuilder.siteKey(3L), false,
+						new MapCoordinate(45, 24), 60, Collections.emptyList(),
+						Arrays.asList(new MapCoordinate(45, 24), new MapCoordinate(45.0005, 24)),
+						Collections.emptyList())));
+
+		assertSame(zooms.window("3"), ClimbingGeometryBuilder.pinWindow(zooms,
+				relation(3L, "crag")));
+		// One with no zooms of its own, as one of no node stored: those of its kind.
+		PinZoomWindows.Window area = ClimbingGeometryBuilder.pinWindow(zooms,
+				relation(1L, "area"));
+		assertEquals(MapZoomLevels.AREA_MIN, area.start, 0);
+		assertEquals(MapZoomLevels.CRAG_MIN, area.handover, 0);
+		PinZoomWindows.Window crag = ClimbingGeometryBuilder.pinWindow(zooms,
+				relation(2L, "crag"));
+		assertEquals(MapZoomLevels.CRAG_MIN, crag.start, 0);
+		assertEquals(MapZoomLevels.POI_AND_ROUTE_MIN, crag.handover, 0);
+	}
+
+	@Test
+	public void theEditorsFadeOutTheHullsTheyAskFor() throws Exception {
+		List<MapCoordinate> triangle = Arrays.asList(
+				new MapCoordinate(45, 24),
+				new MapCoordinate(46, 24),
+				new MapCoordinate(45, 25));
+		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
+		// One the display filters would fade out, kept, and one they would keep, faded.
+		builder.addGeometry(geometries, relation(1L, "crag"), triangle, 0, true, null);
+		builder.addGeometry(geometries, relation(2L, "crag"), triangle, 3, true, null);
+		String edited = ClimbingGeometryBuilder.collectionKey(geometries.get(0).collection);
+
+		String hulls = builder.buildHullGeoJson(geometries, MapZoomLevels.CRAG_MIN,
+				geometry -> !ClimbingGeometryBuilder.collectionKey(geometry.collection)
+						.equals(edited));
+
+		assertEquals("relation|1", edited);
+		assertTrue(hulls.contains(property(ClimbingGeometryBuilder.HULL_FILL_COLOR_PROPERTY,
+				DisplayableGeoNode.CRAG_HULL_COLOR)));
+		assertTrue(hulls.contains(property(ClimbingGeometryBuilder.HULL_FILL_COLOR_PROPERTY,
+				ghost(DisplayableGeoNode.CRAG_HULL_COLOR))));
+	}
+
 	private String property(String name, int color) {
 		return "\"" + name + "\":\"" + rgba(color) + "\"";
 	}

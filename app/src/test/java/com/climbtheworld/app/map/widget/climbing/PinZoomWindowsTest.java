@@ -40,6 +40,16 @@ public class PinZoomWindowsTest {
 		assertTrue(window.showsPinAt(15.9));
 		assertFalse(window.showsPinAt(16));
 		assertFalse(window.showsPinAt(window.start - 0.1));
+		// Centred on, one step short of its routes.
+		assertEquals(15.5f, window.lastPinZoom(), DELTA);
+		assertTrue(window.showsPinAt(window.lastPinZoom()));
+	}
+
+	@Test
+	public void theMapCentresOnAPinOfANarrowWindowWhereItStarts() {
+		PinZoomWindows.Window window = new PinZoomWindows.Window(15.2f, 15.5f);
+		assertEquals(15.2f, window.lastPinZoom(), DELTA);
+		assertTrue(window.showsPinAt(window.lastPinZoom()));
 	}
 
 	@Test

@@ -113,6 +113,14 @@ public final class PinZoomWindows {
 		public boolean showsPinAt(double zoom) {
 			return zoom >= start && zoom < handover;
 		}
+
+		/**
+		 * The zoom closest in at which the pin shows, and not yet what the area or crag holds:
+		 * one step short of the handover, for centring the map on it.
+		 */
+		public float lastPinZoom() {
+			return Math.max(start, handover - ZOOM_STEP);
+		}
 	}
 
 	/** The zooms of the sites, and of the pins of their nodes. */
