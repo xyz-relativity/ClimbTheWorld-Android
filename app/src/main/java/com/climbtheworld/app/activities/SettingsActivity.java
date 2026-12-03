@@ -4,7 +4,9 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
+import android.widget.SeekBar;
 import android.widget.Spinner;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -16,6 +18,8 @@ import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.configs.DisplayFilterFragment;
 import com.climbtheworld.app.configs.IntercomFragment;
 import com.climbtheworld.app.converter.tools.GradeSystem;
+import com.climbtheworld.app.map.widget.MapCacheSize;
+import com.climbtheworld.app.map.widget.MapLibreMapWidget;
 import com.climbtheworld.app.utils.Globals;
 import com.climbtheworld.app.utils.views.EdgeToEdge;
 import com.climbtheworld.app.utils.views.StickyHeaders;
@@ -46,6 +50,7 @@ public class SettingsActivity extends AppCompatActivity
 		// Downloads
 		ConfigFragment.addSwitch(findViewById(R.id.linerLayoutMobileDataSettings), this, Configs.ConfigKey.useMobileDataForMap);
 		ConfigFragment.addSwitch(findViewById(R.id.linerLayoutMobileDataSettings), this, Configs.ConfigKey.useMobileDataForRoutes);
+		mapCacheSizeSetup();
 
 		DisplayFilterFragment filter = new DisplayFilterFragment(this, findViewById(R.id.routesFiltersContainer));
 		AugmentedRealityFragment filterAr = new AugmentedRealityFragment(this, findViewById(R.id.augmentedRealitySettingsContainer));
@@ -70,6 +75,43 @@ public class SettingsActivity extends AppCompatActivity
 		ConfigFragment.addSwitch(findViewById(R.id.linerLayoutGradingSettings), this, Configs.ConfigKey.showGradeHalo);
 	}
 
+	/**
+	 * The slider of the map's cache size, which steps through MapCacheSize. The map takes the new
+	 * size as the user leaves the settings, see onPause.
+	 */
+	private void mapCacheSizeSetup() {
+		SeekBar seek = findViewById(R.id.mapCacheSizeSeek);
+		TextView value = findViewById(R.id.mapCacheSizeValue);
+		int sizeMb = configs.getInt(Configs.ConfigKey.mapCacheSizeMb);
+		seek.setMax(MapCacheSize.maxStep());
+		seek.setProgress(MapCacheSize.stepOf(sizeMb));
+		value.setText(cacheSizeLabel(sizeMb));
+		seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+			@Override
+			public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+				if (fromUser) {
+					int size = MapCacheSize.sizeAt(progress);
+					configs.setInt(Configs.ConfigKey.mapCacheSizeMb, size);
+					value.setText(cacheSizeLabel(size));
+				}
+			}
+
+			@Override
+			public void onStartTrackingTouch(SeekBar seekBar) {
+			}
+
+			@Override
+			public void onStopTrackingTouch(SeekBar seekBar) {
+			}
+		});
+	}
+
+	private String cacheSizeLabel(int sizeMb) {
+		return MapCacheSize.inGigabytes(sizeMb)
+				? getString(R.string.size_gigabytes, sizeMb / MapCacheSize.MB_PER_GB)
+				: getString(R.string.size_megabytes, sizeMb);
+	}
+
 	@Override
 	protected void onResume() {
 		super.onResume();
@@ -78,6 +120,7 @@ public class SettingsActivity extends AppCompatActivity
 
 	@Override
 	protected void onPause() {
+		MapLibreMapWidget.applyCacheSize(this);
 		Globals.onPause(this);
 		super.onPause();
 	}

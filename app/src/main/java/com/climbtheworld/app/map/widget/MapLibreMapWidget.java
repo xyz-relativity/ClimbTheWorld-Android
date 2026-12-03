@@ -30,6 +30,7 @@ import static org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacem
 import static org.maplibre.android.style.layers.PropertyFactory.textOpacity;
 import static org.maplibre.android.style.layers.PropertyFactory.textSize;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -89,6 +90,7 @@ import com.climbtheworld.app.utils.constants.Constants;
 import com.climbtheworld.app.utils.views.dialogs.ClusterDialogBuilder;
 import com.climbtheworld.app.utils.views.dialogs.NodeDialogBuilder;
 
+import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.camera.CameraUpdate;
 import org.maplibre.android.camera.CameraUpdateFactory;
@@ -144,7 +146,6 @@ public class MapLibreMapWidget {
 	 */
 	public static final int BUTTON_OFF_TINT = Color.parseColor("#aaffffff");
 	private static final double DEFAULT_ZOOM_LEVEL = 16;
-	private static final long AMBIENT_CACHE_SIZE_BYTES = 300L * 1024L * 1024L;
 	private static final double CENTER_ON_LOCATION_ZOOM_LEVEL = 24;
 	private static final double POI_RENDER_MIN_ZOOM_LEVEL = MapZoomLevels.POI_AND_ROUTE_MIN;
 	private static final int MAX_CACHED_POI_ICONS = 200;
@@ -225,7 +226,8 @@ public class MapLibreMapWidget {
 	// see invalidateData. Crossing one needs the database again, see refreshForView.
 	private static final List<Float> RELOAD_ZOOM_LEVELS =
 			Collections.singletonList(MapZoomLevels.CRAG_MIN);
-	private static boolean ambientCacheConfigured;
+	// The size MapLibre's tile cache was last given, in megabytes, see applyCacheSize.
+	private static int appliedCacheSizeMb;
 	private static final Map<Profile, SessionState> sessionStates = new EnumMap<>(Profile.class);
 	private final AppCompatActivity parent;
 	// The map and its buttons. Buttons are only looked up in it, as an activity may have more
@@ -401,7 +403,7 @@ public class MapLibreMapWidget {
 				Globals.virtualCamera.decimalLongitude, Globals.virtualCamera.elevationMeters);
 		this.tapLocation = observerLocation;
 
-		configureAmbientCache(parent);
+		applyCacheSize(parent);
 		MapDataConnection.apply(parent);
 		mapView.onCreate(savedInstanceState);
 		configureControls(container);
@@ -426,13 +428,22 @@ public class MapLibreMapWidget {
 		}
 	}
 
-	private static synchronized void configureAmbientCache(AppCompatActivity parent) {
-		if (ambientCacheConfigured) {
+	/**
+	 * Gives MapLibre's tile cache, which all the maps share, the size of the settings,
+	 * Configs.ConfigKey.mapCacheSizeMb: as the first map opens, and as the user leaves the
+	 * settings after changing it. A smaller size drops the tiles seen the longest ago at once.
+	 * Only to be used from the main thread.
+	 */
+	public static synchronized void applyCacheSize(Context context) {
+		int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
+		if (sizeMb == appliedCacheSizeMb) {
 			return;
 		}
-		OfflineManager.getInstance(parent.getApplicationContext())
-				.setMaximumAmbientCacheSize(AMBIENT_CACHE_SIZE_BYTES, null);
-		ambientCacheConfigured = true;
+		Context application = context.getApplicationContext();
+		MapLibre.getInstance(application);
+		OfflineManager.getInstance(application)
+				.setMaximumAmbientCacheSize(MapCacheSize.bytes(sizeMb), null);
+		appliedCacheSizeMb = sizeMb;
 	}
 
 	private static LatLng toLatLng(MapCoordinate coordinate) {
