@@ -1,7 +1,6 @@
 package com.climbtheworld.app.activities;
 
 import android.app.AlertDialog;
-import android.content.Intent;
 import android.database.SQLException;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
@@ -31,7 +30,6 @@ import androidx.viewpager.widget.ViewPager;
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.map.DisplayableGeoNode;
 import com.climbtheworld.app.map.marker.PoiMarkerDrawable;
-import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
 import com.climbtheworld.app.storage.DataManager;
 import com.climbtheworld.app.storage.database.AppDatabase;
@@ -263,10 +261,7 @@ public class LogBookActivity extends AppCompatActivity {
 			} else if (id == R.id.logBookShowInfo) {
 				NodeDialogBuilder.showNodeInfoDialog(this, item.element);
 			} else if (id == R.id.logBookCenterMap) {
-				Intent intent = new Intent(this, MapActivity.class);
-				intent.putExtra("GeoPoint", new MapCoordinate(item.entry.decimalLatitude,
-						item.entry.decimalLongitude).toDelimitedString());
-				startActivity(intent);
+				MapActivity.showOnMap(this, item.element);
 			} else if (id == R.id.logBookDelete) {
 				confirmDelete(item);
 			}
@@ -824,6 +819,18 @@ public class LogBookActivity extends AppCompatActivity {
 			// Not on the bookmarks tab, where every entry is bookmarked.
 			view.findViewById(R.id.logEntryBookmark).setVisibility(
 					item.entry.bookmarked && tab != Tab.bookmarks ? View.VISIBLE : View.GONE);
+
+			// On the bookmarks tab, the show on map button of the other lists of climbing POIs,
+			// see ClimbingPoiRow: it works on the faded entries too, as there.
+			View showOnMap = view.findViewById(R.id.logEntryShowOnMap);
+			if (tab == Tab.bookmarks) {
+				showOnMap.setVisibility(View.VISIBLE);
+				showOnMap.setOnClickListener(v -> MapActivity.showOnMap(LogBookActivity.this,
+						item.element));
+			} else {
+				showOnMap.setVisibility(View.GONE);
+				showOnMap.setOnClickListener(null);
+			}
 
 			if (tab == Tab.bookmarks && item.filteredOut) {
 				// Browsed, as the map: what the display filters leave out opens nothing. Its

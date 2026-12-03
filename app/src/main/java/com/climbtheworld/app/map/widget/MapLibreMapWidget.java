@@ -11,6 +11,7 @@ import static org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import static org.maplibre.android.style.layers.PropertyFactory.iconAnchor;
 import static org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement;
 import static org.maplibre.android.style.layers.PropertyFactory.iconImage;
+import static org.maplibre.android.style.layers.PropertyFactory.iconOpacity;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotate;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment;
 import static org.maplibre.android.style.layers.PropertyFactory.lineCap;
@@ -26,6 +27,7 @@ import static org.maplibre.android.style.layers.PropertyFactory.textFont;
 import static org.maplibre.android.style.layers.PropertyFactory.textHaloColor;
 import static org.maplibre.android.style.layers.PropertyFactory.textHaloWidth;
 import static org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement;
+import static org.maplibre.android.style.layers.PropertyFactory.textOpacity;
 import static org.maplibre.android.style.layers.PropertyFactory.textSize;
 
 import android.graphics.Bitmap;
@@ -320,8 +322,21 @@ public class MapLibreMapWidget {
 	private MapCoordinate renderedObserverLocation;
 	private double renderedObserverHeadingDegrees = Double.NaN;
 	private String renderedObserverAccuracyImage;
+	// What is being edited, drawn solid above the other pins at every zoom, which the editors
+	// fade out, see setEditMarkers.
 	private List<DisplayableGeoNode> editMarkerPois = new ArrayList<>();
 	private int editMarkerImageCount = 0;
+	// The collections among the edit markers, by ClimbingGeometryBuilder.collectionKey: their
+	// hulls and lines keep their colours. Read where those are drawn, off the UI thread, see
+	// prepareClimbingGeometry, and those they were last drawn with.
+	private volatile Set<String> editedCollections = Collections.emptySet();
+	private volatile Set<String> preparedEditedCollections = Collections.emptySet();
+	// The loaded hulls of the crags and areas, by ClimbingGeometryBuilder.collectionKey, where
+	// the edit markers of crags and areas go, in the editors, see editMarkerLocation: as loaded,
+	// off the UI thread, and as drawn.
+	private volatile Map<String, ClimbingGeometryBuilder.GeometrySpec> loadedHulls =
+			Collections.emptyMap();
+	private Map<String, ClimbingGeometryBuilder.GeometrySpec> drawnHulls = Collections.emptyMap();
 	private OnMapClickListener onMapClickListener;
 	private OnPoiClickListener onPoiClickListener;
 	private OnCollectionClickListener onCollectionClickListener;
@@ -542,9 +557,10 @@ public class MapLibreMapWidget {
 					return true;
 				}
 				// A crag or area the display filters leave no route of opens nothing, as a pin
-				// they leave out.
+				// they leave out, nor does one the editors fade out, as their other pins.
 				if (geometry != null && geometry.collection != null
-						&& geometry.labelCoordinate != null && !geometry.isFilteredOut()) {
+						&& geometry.labelCoordinate != null && !forceGhostPois
+						&& !geometry.isFilteredOut()) {
 					NodeDialogBuilder.showCollectionInfoDialog(parent, geometry.collection,
 							geometry.labelCoordinate);
 					return true;
@@ -888,6 +904,14 @@ public class MapLibreMapWidget {
 						textAllowOverlap(true),
 						textIgnorePlacement(true));
 		clusterLayer.setMaxZoom(MapZoomLevels.AREA_MIN);
+		if (forceGhostPois) {
+			// Faded out as the editors' pins: the bubble to their alpha, as its image has an
+			// alpha of its own, and its count.
+			clusterLayer.setProperties(
+					iconOpacity((float) DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN
+							/ DisplayableGeoNode.CLUSTER_ICON_ALPHA),
+					textOpacity(DisplayableGeoNode.GHOST_VIEW_ALPHA));
+		}
 		style.addLayer(clusterLayer);
 		style.addLayer(new SymbolLayer(EDIT_LAYER_ID, EDIT_SOURCE_ID)
 				.withProperties(
@@ -1092,6 +1116,12 @@ public class MapLibreMapWidget {
 			session.camera = new MapCameraState(location, zoom);
 			return;
 		}
+		if (!styleLoaded) {
+			// Once loaded, the style puts the camera back to the one kept for the profile, or
+			// on the observer without one (see loadSelectedStyle): an editor whose element was
+			// read before that would open on the user's position instead of on the element.
+			session.camera = new MapCameraState(location, zoom, currentBearing());
+		}
 		moveCamera(location, zoom, currentBearing(), animate);
 		if (showTapMarker) {
 			updateTapMarker();
@@ -1270,6 +1300,9 @@ public class MapLibreMapWidget {
 					Map<Long, Float> poiMinZooms = poiMinZooms(visiblePois.values(),
 							loadedGeometry.zooms, pendingClimbingGeometry, pitchRoutes);
 					loadedPoiMinZooms = poiMinZooms;
+					// Only the editors draw edit markers.
+					loadedHulls = forceGhostPois ? hullsByCollection(pendingClimbingGeometry)
+							: Collections.emptyMap();
 					Set<Float> zoomLevels =
 							ClimbingGeometryBuilder.zoomLevels(pendingClimbingGeometry);
 					// Where the pins show, those of the nodes of each crag and area at a zoom of
@@ -1327,8 +1360,10 @@ public class MapLibreMapWidget {
 	private void prepareClimbingGeometry(double zoom, MapCoordinate center,
 	                                     BooleanSupplier canceled) {
 		pendingClimbingZoom = zoom;
+		Set<String> edited = editedCollections;
+		preparedEditedCollections = edited;
 		pendingHullGeoJson = climbingGeometryBuilder.buildHullGeoJson(
-				pendingClimbingGeometry, zoom);
+				pendingClimbingGeometry, zoom, geometry -> isHullGhost(geometry, edited));
 		if (canceled.getAsBoolean()) {
 			return;
 		}
@@ -1361,7 +1396,7 @@ public class MapLibreMapWidget {
 		}
 		pendingWayGeoJson = climbingGeometryBuilder.buildWayGeoJson(
 				pendingClimbingGeometry, zoom,
-				geometry -> isRouteGhost(geometry, loadedPitchRoutes));
+				geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited));
 		if (canceled.getAsBoolean()) {
 			return;
 		}
@@ -1376,12 +1411,23 @@ public class MapLibreMapWidget {
 		dataTaskRunning = false;
 		if (completed) {
 			dataLoaded = true;
+			drawnHulls = loadedHulls;
 			renderClimbingGeometry();
 			renderClusters();
 			renderMarkers();
+			if (!editMarkerPois.isEmpty()) {
+				// A crag or area goes where its hull loaded puts its pin.
+				publishEditMarkers();
+			}
 		}
 		setLoading(false);
-		if (completed) {
+		if (!completed) {
+			return;
+		}
+		if (preparedEditedCollections != editedCollections && styleLoaded && map != null) {
+			// The edit markers changed while the hulls and lines were drawn.
+			redrawLoadedForZoom();
+		} else {
 			refreshForView(false);
 		}
 	}
@@ -1424,15 +1470,36 @@ public class MapLibreMapWidget {
 	}
 
 	/**
+	 * Whether the hull of a crag or area fades out, as its pin does: in the editors, all but
+	 * those of what is being edited; elsewhere, those the display filters leave no route of.
+	 *
+	 * @param edited the collections being edited, see editedCollections
+	 */
+	private boolean isHullGhost(ClimbingGeometryBuilder.GeometrySpec geometry,
+	                            Set<String> edited) {
+		if (forceGhostPois) {
+			return geometry.collection == null || !edited.contains(
+					ClimbingGeometryBuilder.collectionKey(geometry.collection));
+		}
+		return geometry.isFilteredOut();
+	}
+
+	/**
 	 * Whether the line of a route mapped as a way fades out, along with its pins. Without a pin at
 	 * its bottom, the way itself holds the details of the route. A pitch of a route relation goes
-	 * with the route.
+	 * with the route. In the editors, only the routes being edited keep their colours.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
+	 * @param edited      the collections being edited, see editedCollections
 	 */
 	private boolean isRouteGhost(ClimbingGeometryBuilder.GeometrySpec geometry,
-	                             Map<Long, RouteRelation> pitchRoutes) {
+	                             Map<Long, RouteRelation> pitchRoutes, Set<String> edited) {
 		RouteRelation routeRelation = pitchRoutes.get(geometry.collection.osmID);
+		if (forceGhostPois) {
+			return !edited.contains(routeRelation != null
+					? ClimbingGeometryBuilder.collectionKey(routeRelation.route)
+					: ClimbingGeometryBuilder.collectionKey(geometry.collection));
+		}
 		if (routeRelation != null) {
 			return isGhost(routeRelation.route);
 		}
@@ -1693,8 +1760,9 @@ public class MapLibreMapWidget {
 			ClimbingGeometryBuilder.GeometrySpec geometry) {
 		DisplayableGeoNode relation =
 				new DisplayableGeoNode(geometry.pin(geometry.labelCoordinate));
-		// Faded out, as the pins the display filters leave out, see isGhost.
-		relation.setGhost(geometry.isFilteredOut());
+		// Faded out, as the pins the display filters leave out and those of the editors, see
+		// isGhost and isHullGhost. The editors draw the crags and areas being edited over it.
+		relation.setGhost(forceGhostPois || geometry.isFilteredOut());
 		return bitmapFromDrawable(new PoiMarkerDrawable(parent, relation).getDrawable());
 	}
 
@@ -2168,12 +2236,31 @@ public class MapLibreMapWidget {
 		setEditMarkers(Collections.singletonList(poi));
 	}
 
-	/** Markers of what is being edited, drawn above the other pins. */
+	/**
+	 * Marks what is being edited: drawn solid, above the other pins, at every zoom. The editors
+	 * show the rest faded out, as the map shows it elsewhere, by zoom. A crag or area goes where
+	 * the map puts its pin, see editMarkerLocation, and keeps its hull solid.
+	 */
 	public void setEditMarkers(List<DisplayableGeoNode> pois) {
 		editMarkerPois = new ArrayList<>(pois);
+		Set<String> edited = new HashSet<>();
+		for (DisplayableGeoNode poi : editMarkerPois) {
+			if (!isNode(poi.geoNode)) {
+				edited.add(ClimbingGeometryBuilder.collectionKey(poi.geoNode));
+			}
+		}
 		renderEditMarkers();
+		if (!edited.equals(editedCollections)) {
+			editedCollections = edited;
+			// Their hulls and lines keep their colours. While a task draws them, they are drawn
+			// again once it is done, see onDataPrepared; before the data is loaded, as they come.
+			if (styleLoaded && map != null && dataLoaded && !dataTaskRunning) {
+				redrawLoadedForZoom();
+			}
+		}
 	}
 
+	/** Draws the pins of the edit markers, and puts them on the map. */
 	private void renderEditMarkers() {
 		if (!styleLoaded || map == null || map.getStyle() == null) {
 			return;
@@ -2182,22 +2269,61 @@ public class MapLibreMapWidget {
 		for (int index = 0; index < editMarkerImageCount; index++) {
 			style.removeImage(EDIT_IMAGE_ID + "-" + index);
 		}
-		List<String> features = new ArrayList<>();
 		for (int index = 0; index < editMarkerPois.size(); index++) {
-			DisplayableGeoNode poi = editMarkerPois.get(index);
-			String imageId = EDIT_IMAGE_ID + "-" + index;
-			Drawable drawable = new PoiMarkerDrawable(parent, poi,
+			Drawable drawable = new PoiMarkerDrawable(parent, editMarkerPois.get(index),
 					PoiMarkerDrawable.PinShape.slim).getDrawable();
-			style.addImage(imageId, bitmapFromDrawable(drawable));
-			features.add("{\"type\":\"Feature\",\"properties\":{\"" + ICON_PROPERTY + "\":\""
-					+ imageId + "\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":["
-					+ poi.geoNode.decimalLongitude + "," + poi.geoNode.decimalLatitude + "]}}");
+			style.addImage(EDIT_IMAGE_ID + "-" + index, bitmapFromDrawable(drawable));
 		}
 		editMarkerImageCount = editMarkerPois.size();
-		GeoJsonSource source = style.getSourceAs(EDIT_SOURCE_ID);
-		if (source != null) {
-			source.setGeoJson(ClimbingGeometryBuilder.featureCollection(features));
+		publishEditMarkers();
+	}
+
+	/** Puts the edit markers on the map, where they go, see editMarkerLocation. */
+	private void publishEditMarkers() {
+		if (!styleLoaded || map == null || map.getStyle() == null) {
+			return;
 		}
+		GeoJsonSource source = map.getStyle().getSourceAs(EDIT_SOURCE_ID);
+		if (source == null) {
+			return;
+		}
+		List<String> features = new ArrayList<>();
+		for (int index = 0; index < editMarkerPois.size(); index++) {
+			MapCoordinate location =
+					editMarkerLocation(editMarkerPois.get(index).geoNode, drawnHulls);
+			features.add("{\"type\":\"Feature\",\"properties\":{\"" + ICON_PROPERTY + "\":\""
+					+ EDIT_IMAGE_ID + "-" + index
+					+ "\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":["
+					+ location.getLongitude() + "," + location.getLatitude() + "]}}");
+		}
+		source.setGeoJson(ClimbingGeometryBuilder.featureCollection(features));
+	}
+
+	/**
+	 * Where the pin of an element edited goes: a crag or area in the middle of its hull once
+	 * that is loaded, as the map puts its pin, so that the faded pin of the map is under it and
+	 * a tap on it is one on that pin; anything else where it is.
+	 *
+	 * @param hulls the loaded hulls of the crags and areas, see hullsByCollection
+	 */
+	static MapCoordinate editMarkerLocation(GeoNode pin,
+	                                        Map<String, ClimbingGeometryBuilder.GeometrySpec> hulls) {
+		ClimbingGeometryBuilder.GeometrySpec hull = isNode(pin) ? null
+				: hulls.get(ClimbingGeometryBuilder.collectionKey(pin));
+		return hull != null && hull.labelCoordinate != null ? hull.labelCoordinate
+				: new MapCoordinate(pin.decimalLatitude, pin.decimalLongitude);
+	}
+
+	/** The hulls among the geometries, by ClimbingGeometryBuilder.collectionKey. */
+	static Map<String, ClimbingGeometryBuilder.GeometrySpec> hullsByCollection(
+			List<ClimbingGeometryBuilder.GeometrySpec> geometries) {
+		Map<String, ClimbingGeometryBuilder.GeometrySpec> result = new HashMap<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			if (geometry.polygon && geometry.collection != null) {
+				result.put(ClimbingGeometryBuilder.collectionKey(geometry.collection), geometry);
+			}
+		}
+		return result;
 	}
 
 	private void setFollowObserver(boolean enabled) {

@@ -20,7 +20,6 @@ import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.map.marker.NodeDisplayFilters;
 import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCoordinate;
-import com.climbtheworld.app.map.model.MapZoomLevels;
 import com.climbtheworld.app.map.widget.MapLibreMapWidget;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
@@ -268,7 +267,7 @@ public class MapActivity extends MapWidgetActivity implements ConfigFragment.OnC
 	 */
 	private void fitOutline(final long relationId, final MapCoordinate location) {
 		Constants.DB_EXECUTOR.execute(new UiRelatedTask<OsmCollectionEntity>() {
-			// The zooms of the relation, or null for one that has none of its own.
+			// The zooms at which its pin shows, see ClimbingGeometryBuilder.pinWindow.
 			private PinZoomWindows.Window window;
 
 			@Override
@@ -276,9 +275,9 @@ public class MapActivity extends MapWidgetActivity implements ConfigFragment.OnC
 				OsmCollectionEntity collection = dataManager.loadCollection(MapActivity.this,
 						OsmEntity.EntityOsmType.relation, relationId);
 				if (collection != null) {
-					window = ClimbingGeometryBuilder.zoomsAt(MapActivity.this, dataManager,
-									DataManager.collectionCenter(collection))
-							.window(ClimbingGeometryBuilder.siteKey(relationId));
+					window = ClimbingGeometryBuilder.pinWindow(ClimbingGeometryBuilder.zoomsAt(
+							MapActivity.this, dataManager,
+							DataManager.collectionCenter(collection)), collection);
 				}
 				return collection;
 			}
@@ -296,14 +295,10 @@ public class MapActivity extends MapWidgetActivity implements ConfigFragment.OnC
 					centerOnLocation(location);
 					return;
 				}
-				double minZoom = window != null ? window.start
-						: isArea ? MapZoomLevels.AREA_MIN : MapZoomLevels.CRAG_MIN;
-				double handover = window != null ? window.handover
-						: isArea ? MapZoomLevels.CRAG_MIN : MapZoomLevels.POI_AND_ROUTE_MIN;
 				// The pin goes where what the relation holds shows, so stay just below it.
-				double maxZoom = Math.max(minZoom, handover - 0.5);
 				mapWidget.centerOnBounds(new MapBounds(collection.bBoxNorth, collection.bBoxEast,
-						collection.bBoxSouth, collection.bBoxWest), minZoom, maxZoom);
+						collection.bBoxSouth, collection.bBoxWest), window.start,
+						window.lastPinZoom());
 			}
 		});
 	}

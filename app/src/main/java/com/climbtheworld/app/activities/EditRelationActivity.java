@@ -118,6 +118,9 @@ public class EditRelationActivity extends MapWidgetActivity {
 	private NameTags nameTags;
 	private final List<ITags> tagSections = new ArrayList<>();
 	private RelationMemberList memberList;
+	// Counted up by each count of the routes for the pin on the map, so that only the last one
+	// shows, see updateMapMarker.
+	private int markerCounts;
 	private ParentMembership areaMembership;
 	/** Whether a save or a delete is being written, until the screen closes. See busy. */
 	private boolean writing;
@@ -144,18 +147,18 @@ public class EditRelationActivity extends MapWidgetActivity {
 		final Map<String, ClimbingRouteCounter.RouteSummary> routes;
 		final String highlightedKey;
 		final List<OsmCollectionEntity> editedParents;
-		// The zoom the map opens at, see mapZoom.
-		final double mapZoom;
+		// The zooms between which the map opens, see pinWindow; null for none.
+		final PinZoomWindows.Window pinWindow;
 
 		Loaded(OsmCollectionEntity relation, Map<String, OsmEntity> members,
 		       Map<String, ClimbingRouteCounter.RouteSummary> routes, String highlightedKey,
-		       List<OsmCollectionEntity> editedParents, double mapZoom) {
+		       List<OsmCollectionEntity> editedParents, PinZoomWindows.Window pinWindow) {
 			this.relation = relation;
 			this.members = members;
 			this.routes = routes;
 			this.highlightedKey = highlightedKey;
 			this.editedParents = editedParents;
-			this.mapZoom = mapZoom;
+			this.pinWindow = pinWindow;
 		}
 	}
 
@@ -252,14 +255,14 @@ public class EditRelationActivity extends MapWidgetActivity {
 						String memberJson = intent.getStringExtra(EXTRA_MEMBER_JSON);
 						if (memberJson == null) {
 							return new Loaded(loaded, members, routes, null, editedParents,
-									mapZoom(loaded));
+									pinWindow(loaded));
 						}
 						// The member as its editor has it, which may not be stored yet.
 						OsmEntity member = fromJson(new JSONObject(memberJson));
 						String key = RelationMembers.key(member.osmType.name(), member.osmID);
 						members.put(key, member);
 						return new Loaded(loaded, members, routes, key, editedParents,
-								mapZoom(loaded));
+								pinWindow(loaded));
 					}
 					OsmEntity stored = store.load(EntityOsmType.relation,
 							intent.getLongExtra(EXTRA_RELATION_ID, 0));
@@ -269,7 +272,7 @@ public class EditRelationActivity extends MapWidgetActivity {
 					OsmCollectionEntity loaded = (OsmCollectionEntity) stored;
 					Map<String, OsmEntity> members = store.loadMembers(loaded.getMembers());
 					return new Loaded(loaded, members, countRoutes(members), null,
-							Collections.emptyList(), mapZoom(loaded));
+							Collections.emptyList(), pinWindow(loaded));
 				} catch (JSONException e) {
 					return null;
 				}
@@ -289,19 +292,23 @@ public class EditRelationActivity extends MapWidgetActivity {
 	}
 
 	/**
-	 * The zoom the map opens at: where the stored relation hands over to what it holds, see
-	 * PinZoomWindows, so that the pins of its members show and can be told from those to add;
-	 * MAP_ZOOM_LEVEL for one not stored yet, which has no place of its own.
+	 * The zooms between which the map opens on the stored relation: those at which the map shows
+	 * its pin and not yet the pins of what it holds, as when it centres on a crag or area, see
+	 * ClimbingGeometryBuilder.pinWindow. Null for one not stored yet, which has no place of its
+	 * own: the map opens on it at MAP_ZOOM_LEVEL.
 	 */
-	private double mapZoom(OsmCollectionEntity loaded) {
-		if (loaded.bBoxNorth == 0 && loaded.bBoxSouth == 0 && loaded.bBoxEast == 0
-				&& loaded.bBoxWest == 0) {
-			return MAP_ZOOM_LEVEL;
+	private PinZoomWindows.Window pinWindow(OsmCollectionEntity loaded) {
+		if (!hasPlace(loaded)) {
+			return null;
 		}
-		PinZoomWindows.Window window = ClimbingGeometryBuilder.zoomsAt(this, new DataManager(),
-						DataManager.collectionCenter(loaded))
-				.window(ClimbingGeometryBuilder.siteKey(loaded.osmID));
-		return window != null ? window.handover : MAP_ZOOM_LEVEL;
+		return ClimbingGeometryBuilder.pinWindow(ClimbingGeometryBuilder.zoomsAt(this,
+				new DataManager(), DataManager.collectionCenter(loaded)), loaded);
+	}
+
+	/** Whether the relation has a place of its own, the box it was downloaded with. */
+	private static boolean hasPlace(OsmCollectionEntity relation) {
+		return relation.bBoxNorth != 0 || relation.bBoxSouth != 0 || relation.bBoxEast != 0
+				|| relation.bBoxWest != 0;
 	}
 
 	private void buildUi(Loaded loaded) {
@@ -314,7 +321,7 @@ public class EditRelationActivity extends MapWidgetActivity {
 
 		memberList = new RelationMemberList(this, findViewById(R.id.containerMembers), area,
 				relation.getMembers(), loaded.members, loaded.routes, loaded.highlightedKey,
-				this::updateMapMarkers);
+				this::updateMapMarker);
 		if (!area) {
 			areaMembership = new ParentMembership(this, screenLoads,
 					findViewById(R.id.containerParents), ParentMembership.Kind.AREA, relation.osmID,
@@ -323,10 +330,17 @@ public class EditRelationActivity extends MapWidgetActivity {
 		}
 		buildTagSections();
 
-		GeoNode located = locatedRelation();
-		mapWidget.centerOnLocation(new MapCoordinate(
-				located.decimalLatitude, located.decimalLongitude, 0), loaded.mapZoom);
-		updateMapMarkers();
+		if (loaded.pinWindow != null) {
+			// Its outline, as the map fits it: the user zooms in to its members.
+			mapWidget.centerOnBounds(new MapBounds(relation.bBoxNorth, relation.bBoxEast,
+							relation.bBoxSouth, relation.bBoxWest), loaded.pinWindow.start,
+					loaded.pinWindow.lastPinZoom());
+		} else {
+			GeoNode located = locatedRelation();
+			mapWidget.centerOnLocation(new MapCoordinate(
+					located.decimalLatitude, located.decimalLongitude, 0), MAP_ZOOM_LEVEL);
+		}
+		updateMapMarker();
 		// Not again when the advanced editor hands the tags back: its changes are the user's.
 		JSONObject loadedEdit = currentEdits();
 		loadedEdits = loadedEdit == null ? null : EditSnapshot.of(loadedEdit);
@@ -466,7 +480,10 @@ public class EditRelationActivity extends MapWidgetActivity {
 		return relation.entityClimbingType == EntityClimbingType.area;
 	}
 
-	/** The relation placed in the middle of its members, for the map and for nearby areas. */
+	/**
+	 * The relation placed in the middle of its members, for the map and for nearby areas; with
+	 * none of them stored, where it was downloaded, and only for a new one where the user is.
+	 */
 	private GeoNode locatedRelation() {
 		double north = -90;
 		double south = 90;
@@ -488,6 +505,9 @@ public class EditRelationActivity extends MapWidgetActivity {
 		GeoNode result = new GeoNode(OsmElements.copy(relation.jsonNodeInfo));
 		if (located) {
 			result.updatePOILocation((north + south) / 2, (east + west) / 2, 0);
+		} else if (hasPlace(relation)) {
+			MapCoordinate center = DataManager.collectionCenter(relation);
+			result.updatePOILocation(center.getLatitude(), center.getLongitude(), 0);
 		} else {
 			result.updatePOILocation(Globals.virtualCamera.decimalLatitude,
 					Globals.virtualCamera.decimalLongitude, 0);
@@ -495,19 +515,33 @@ public class EditRelationActivity extends MapWidgetActivity {
 		return result;
 	}
 
-	/** Marks the members on the map, with the route numbers of their new order. */
-	private void updateMapMarkers() {
-		List<DisplayableGeoNode> markers = new ArrayList<>();
-		int[] routeNumbers = memberList.routeNumbers();
-		for (int index = 0; index < memberList.size(); index++) {
-			DisplayableGeoNode marker = memberList.pinAt(index);
-			if (marker == null) {
-				continue;
+	/**
+	 * Marks the crag or area on the map, at every zoom, with its pin as the map draws it, with
+	 * the routes of its members as they are now: their count, their styles and their grades,
+	 * counted off the UI thread. The map fades out the rest, its members included.
+	 */
+	private void updateMapMarker() {
+		OsmCollectionEntity edited =
+				new OsmCollectionEntity(OsmElements.copy(relation.jsonNodeInfo));
+		GeoNode located = locatedRelation();
+		MapCoordinate location =
+				new MapCoordinate(located.decimalLatitude, located.decimalLongitude);
+		int count = ++markerCounts;
+		Constants.DB_EXECUTOR.execute(screenLoads.add(new UiRelatedTask<DisplayableGeoNode>() {
+			@Override
+			protected DisplayableGeoNode doWork() {
+				return new DisplayableGeoNode(ClimbingRouteCounter
+						.forDatabase(EditRelationActivity.this).pin(edited, location));
 			}
-			marker.setRouteNumber(routeNumbers[index]);
-			markers.add(marker);
-		}
-		mapWidget.setEditMarkers(markers);
+
+			@Override
+			protected void thenDoUiRelatedWork(DisplayableGeoNode pin) {
+				// A newer count, of later members, is on its way.
+				if (count == markerCounts) {
+					mapWidget.setEditMarker(pin);
+				}
+			}
+		}));
 	}
 
 	/** A crag takes routes and an area crags, tapped on the map. */

@@ -56,6 +56,24 @@
         android:tintMode="multiply"
         android:visibility="gone" />
 
+    <!-- On the bookmarks tab only, as in the other lists of climbing POIs, see
+         list_item_climbing_poi_content. -->
+    <ImageView
+        android:id="@+id/logEntryShowOnMap"
+        style="?android:imageButtonStyle"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginEnd="5dp"
+        android:background="?android:selectableItemBackground"
+        android:clickable="true"
+        android:contentDescription="@string/center_map_on_point"
+        android:focusable="true"
+        android:padding="2dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_tap_marker"
+        android:tooltipText="@string/center_map_on_point"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/logEntryMenu"
         style="?android:imageButtonStyle"

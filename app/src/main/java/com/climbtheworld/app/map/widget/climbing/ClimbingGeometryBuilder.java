@@ -136,6 +136,24 @@ public final class ClimbingGeometryBuilder {
 			return labelCoordinate != null && labelName != null && !labelName.isEmpty()
 					&& zoom >= minZoom && labelMaxZoom > 0 && zoom < labelMaxZoom;
 		}
+
+		/** Whether the hull, or the line, shows at the zoom. */
+		public boolean isDrawnAt(double zoom) {
+			return zoom >= minZoom && (maxZoom <= 0 || zoom <= maxZoom);
+		}
+	}
+
+	/**
+	 * The key of the collection among those of every OSM type, as the pins of the collections
+	 * have it, see collectionKey(GeoNode).
+	 */
+	public static String collectionKey(OsmCollectionEntity collection) {
+		return collection.osmType.name() + "|" + collection.osmID;
+	}
+
+	/** The key of the collection the pin is of, see collectionKey(OsmCollectionEntity). */
+	public static String collectionKey(GeoNode pin) {
+		return pin.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE) + "|" + pin.osmID;
 	}
 
 	private static final int AREA_FILL_COLOR = DisplayableGeoNode.AREA_HULL_COLOR;
@@ -260,6 +278,25 @@ public final class ClimbingGeometryBuilder {
 					pinStyles, pinGrades, toRouteWay(collection, nodes), zooms);
 		}
 		return new Loaded(result, zooms);
+	}
+
+	/**
+	 * The zooms at which the map shows the pin of the area or crag relation, as addGeometry
+	 * gives them to its hull: its own, or the levels of its kind for one that has none, as one
+	 * of no node stored. For centring the map on it, see PinZoomWindows.Window.lastPinZoom.
+	 *
+	 * @param zooms the zooms of the relations around it, see zoomsAt
+	 */
+	public static PinZoomWindows.Window pinWindow(PinZoomWindows.Result zooms,
+	                                              OsmCollectionEntity relation) {
+		PinZoomWindows.Window window = zooms.window(siteKey(relation.osmID));
+		if (window != null) {
+			return window;
+		}
+		return relation.entityClimbingType == OsmEntity.EntityClimbingType.area
+				? new PinZoomWindows.Window(MapZoomLevels.AREA_MIN, MapZoomLevels.CRAG_MIN)
+				: new PinZoomWindows.Window(MapZoomLevels.CRAG_MIN,
+				MapZoomLevels.POI_AND_ROUTE_MIN);
 	}
 
 	/**
@@ -433,18 +470,26 @@ public final class ClimbingGeometryBuilder {
 	 * GeometrySpec.isFilteredOut.
 	 */
 	public String buildHullGeoJson(List<GeometrySpec> geometries, double zoom) {
+		return buildHullGeoJson(geometries, zoom, GeometrySpec::isFilteredOut);
+	}
+
+	/**
+	 * @param ghosted whether a hull fades out like a ghost pin, see DisplayableGeoNode#setGhost:
+	 *                the editors fade out all but those of what is being edited
+	 */
+	public String buildHullGeoJson(List<GeometrySpec> geometries, double zoom,
+	                               Predicate<GeometrySpec> ghosted) {
 		StringBuilder result = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
 		boolean firstFeature = true;
 		for (GeometrySpec geometry : sortByHullDrawOrder(geometries)) {
-			if (!geometry.polygon || zoom < geometry.minZoom
-					|| (geometry.maxZoom > 0 && zoom > geometry.maxZoom)) {
+			if (!geometry.polygon || !geometry.isDrawnAt(zoom)) {
 				continue;
 			}
 			if (!firstFeature) {
 				result.append(',');
 			}
 			firstFeature = false;
-			boolean ghost = geometry.isFilteredOut();
+			boolean ghost = ghosted.test(geometry);
 			result.append("{\"type\":\"Feature\",\"properties\":{\"")
 					.append(HULL_FILL_COLOR_PROPERTY).append("\":\"")
 					.append(toRgba(ghost ? toGhost(geometry.fillColor) : geometry.fillColor))
@@ -507,8 +552,7 @@ public final class ClimbingGeometryBuilder {
 		StringBuilder result = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
 		boolean firstFeature = true;
 		for (GeometrySpec geometry : geometries) {
-			if (geometry.polygon || zoom < geometry.minZoom
-					|| (geometry.maxZoom > 0 && zoom > geometry.maxZoom)) {
+			if (geometry.polygon || !geometry.isDrawnAt(zoom)) {
 				continue;
 			}
 			if (!firstFeature) {
