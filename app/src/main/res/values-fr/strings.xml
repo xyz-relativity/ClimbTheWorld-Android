@@ -313,7 +313,7 @@
     <string name="size_megabytes">%1$d Mo</string>
     <string name="size_gigabytes">%1$d Go</string>
     <string name="visible_route_count_limit">Nombre maximal de voies visibles</string>
-    <string name="visible_route_count_limit_description">Le nombre maximal de voies affichées.</string>
+    <string name="visible_route_count_limit_description">Le nombre maximal de voies que la vue R.A. affiche à la fois, les plus proches. La carte affiche toutes celles de son niveau de zoom.</string>
     <string name="visible_route_dist_limit">Distance de visibilité maximale (m)</string>
     <string name="visible_route_dist_limit_description">La distance maximale à laquelle les voies sont visibles.</string>
     <string name="visible_climb_style">Styles d’escalade visibles</string>
