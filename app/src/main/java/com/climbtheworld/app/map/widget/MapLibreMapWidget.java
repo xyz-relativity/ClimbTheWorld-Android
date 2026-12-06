@@ -120,11 +120,9 @@ import org.maplibre.geojson.Point;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -149,10 +147,9 @@ public class MapLibreMapWidget {
 	private static final double CENTER_ON_LOCATION_ZOOM_LEVEL = 24;
 	private static final double POI_RENDER_MIN_ZOOM_LEVEL = MapZoomLevels.POI_AND_ROUTE_MIN;
 	private static final int MAX_CACHED_POI_ICONS = 200;
-	// The most crag and area relations showing their pin at once, the nearest to the middle of
-	// the map: each pin is an image of its own in the style, and a wide view may hold hundreds
-	// of crags in no area, which show from the area level as the areas do.
-	static final int MAX_RELATION_PINS = 150;
+	// The crag and area pins kept drawn, as MAX_CACHED_POI_ICONS: the style holds those on the
+	// map, so this only spares drawing them again after the zoom or the view changed.
+	private static final int MAX_CACHED_HULL_LABEL_ICONS = 300;
 	private static final float HULL_OUTLINE_WIDTH_DP = 1f;
 	// The hull polygons, which the fill layer fills and the outline layer draws the rings of.
 	private static final String HULL_SOURCE_ID = "ctw-hull-source";
@@ -251,7 +248,7 @@ public class MapLibreMapWidget {
 	private final Set<String> registeredHullLabelImages = ConcurrentHashMap.newKeySet();
 	// The label pins drawn, by image ID, the least recently used dropped first. Only touched on
 	// the map executor's thread, see prepareClimbingGeometry.
-	private final Map<String, Bitmap> hullLabelBitmaps = lruCache(2 * MAX_RELATION_PINS);
+	private final Map<String, Bitmap> hullLabelBitmaps = lruCache(MAX_CACHED_HULL_LABEL_ICONS);
 	// The label images the rendered hull label features use, see registerHullLabelImages.
 	private Set<String> renderedHullLabelImages = Collections.emptySet();
 	private final boolean forceGhostPois;
@@ -270,8 +267,6 @@ public class MapLibreMapWidget {
 	private List<ClimbingGeometryBuilder.GeometrySpec> pendingHullLabels =
 			Collections.emptyList();
 	private Map<String, Bitmap> pendingHullLabelBitmaps = Collections.emptyMap();
-	// Whether MAX_RELATION_PINS left some out, so that a pan changes which show.
-	private boolean pendingHullLabelsCapped;
 	private String pendingWayGeoJson = EMPTY_FEATURE_COLLECTION;
 	private String pendingClusterGeoJson = EMPTY_FEATURE_COLLECTION;
 	// The POIs in the cluster source, by the marker id each cluster leaf carries.
@@ -344,7 +339,6 @@ public class MapLibreMapWidget {
 	private OnCollectionClickListener onCollectionClickListener;
 	private OnFollowCompassChangeListener onFollowCompassChangeListener;
 	private boolean followObserver;
-	private boolean automaticCameraMove;
 	// The style shown, or loading, null before the first.
 	private String loadedStyleId;
 	// The area and zoom the data is loaded for, or being loaded for, see invalidateData.
@@ -354,10 +348,6 @@ public class MapLibreMapWidget {
 	private boolean dataLoaded;
 	// Whether a task loads the data for the view, or prepares the loaded data for a zoom.
 	private boolean dataTaskRunning;
-	// Where the camera was when the pins were drawn, and whether the pin count limit left some
-	// out: it keeps the pins nearest the centre, so a move changes which show.
-	private LatLng renderedCenter;
-	private boolean renderedPoisCapped;
 	private boolean styleLoaded;
 	// Set by onDestroy, which also leaves the widget without a map or a style, as it was before
 	// its map was ready: whatever reaches it late (a posted fit, a sensor reading, a call from
@@ -592,7 +582,6 @@ public class MapLibreMapWidget {
 		map.addOnMoveListener(new MapLibreMap.OnMoveListener() {
 			@Override
 			public void onMoveBegin(@NonNull MoveGestureDetector detector) {
-				automaticCameraMove = false;
 				setFollowObserver(false);
 			}
 
@@ -627,9 +616,7 @@ public class MapLibreMapWidget {
 				return;
 			}
 			saveCamera();
-			boolean movedByUser = !automaticCameraMove;
-			automaticCameraMove = false;
-			refreshForView(movedByUser);
+			refreshForView();
 		});
 		loadSelectedStyle();
 	}
@@ -1015,7 +1002,7 @@ public class MapLibreMapWidget {
 			centerOnObserver();
 			// The recentering animations keep cancelling each other while moving, so the camera
 			// may not go idle until the observer stops.
-			refreshForView(false);
+			refreshForView();
 		}
 	}
 
@@ -1248,7 +1235,6 @@ public class MapLibreMapWidget {
 		final MapBounds loadBounds = getVisibleBounds().padded(LOAD_BOUNDS_PADDING);
 		loadedBounds = loadBounds;
 		final double visibleZoom = map.getCameraPosition().zoom;
-		final MapCoordinate visibleCenter = fromLatLng(map.getCameraPosition().target);
 		loadedZoom = visibleZoom;
 		dataLoaded = false;
 		dataTaskRunning = true;
@@ -1322,7 +1308,7 @@ public class MapLibreMapWidget {
 					zoomLevels.add(MapZoomLevels.POI_AND_ROUTE_MIN);
 					zoomLevels.add(MapZoomLevels.AREA_MIN);
 					displayZoomLevels = zoomLevels;
-					prepareClimbingGeometry(visibleZoom, visibleCenter, this::isCanceled);
+					prepareClimbingGeometry(visibleZoom, this::isCanceled);
 				}
 				return loaded || visiblePois.isEmpty() || isCanceled();
 			}
@@ -1341,13 +1327,12 @@ public class MapLibreMapWidget {
 	 */
 	private void redrawLoadedForZoom() {
 		final double visibleZoom = map.getCameraPosition().zoom;
-		final MapCoordinate visibleCenter = fromLatLng(map.getCameraPosition().target);
 		dataTaskRunning = true;
 		setLoading(true);
 		updateTask = new UiRelatedTask<Boolean>() {
 			@Override
 			protected Boolean doWork() {
-				prepareClimbingGeometry(visibleZoom, visibleCenter, this::isCanceled);
+				prepareClimbingGeometry(visibleZoom, this::isCanceled);
 				return !isCanceled();
 			}
 
@@ -1363,13 +1348,10 @@ public class MapLibreMapWidget {
 	 * Builds what the layers draw of the loaded climbing geometry and POIs at the zoom. Runs off
 	 * the UI thread, after the data is loaded.
 	 *
-	 * @param center   the middle of the map: the crag and area relations nearest to it show
-	 *                 their pins, see hullLabelsToShow
 	 * @param canceled whether the task building it is cancelled: it then stops at the next layer,
 	 *                 as nothing of it is drawn, see invalidateData
 	 */
-	private void prepareClimbingGeometry(double zoom, MapCoordinate center,
-	                                     BooleanSupplier canceled) {
+	private void prepareClimbingGeometry(double zoom, BooleanSupplier canceled) {
 		pendingClimbingZoom = zoom;
 		Set<String> edited = editedCollections;
 		preparedEditedCollections = edited;
@@ -1379,8 +1361,7 @@ public class MapLibreMapWidget {
 			return;
 		}
 		List<ClimbingGeometryBuilder.GeometrySpec> labels =
-				hullLabelsToShow(pendingClimbingGeometry, zoom, center, MAX_RELATION_PINS);
-		pendingHullLabelsCapped = labels.size() < countHullLabels(pendingClimbingGeometry, zoom);
+				hullLabelsToShow(pendingClimbingGeometry, zoom);
 		pendingHullLabels = labels;
 		pendingHullLabelFeatures = climbingGeometryBuilder.buildHullLabelFeatures(labels, zoom);
 		// Their pins are drawn here, off the UI thread, as those of the POIs: a wide view may
@@ -1439,7 +1420,7 @@ public class MapLibreMapWidget {
 			// The edit markers changed while the hulls and lines were drawn.
 			redrawLoadedForZoom();
 		} else {
-			refreshForView(false);
+			refreshForView();
 		}
 	}
 
@@ -1525,11 +1506,8 @@ public class MapLibreMapWidget {
 	 * loaded. A zoom crossing a level at which what is drawn of the loaded data changes is drawn
 	 * from it. Following the observer or the compass moves the camera many times a second, and
 	 * a pan or a zoom seldom needs the database again.
-	 *
-	 * @param movedByUser whether the user moved the camera, as opposed to the sensors or a
-	 *                    task finishing: a pan changes which pins the count limit keeps
 	 */
-	private void refreshForView(boolean movedByUser) {
+	private void refreshForView() {
 		if (!styleLoaded || map == null) {
 			return;
 		}
@@ -1548,14 +1526,8 @@ public class MapLibreMapWidget {
 			// onDataPrepared.
 			return;
 		}
-		boolean panned = movedByUser && !map.getCameraPosition().target.equals(renderedCenter);
-		if (MapZoomLevels.crosses(pendingClimbingZoom, zoom, displayZoomLevels)
-				// A pan changes which relation pins the limit keeps, as it does for the POIs.
-				|| (panned && pendingHullLabelsCapped)) {
+		if (MapZoomLevels.crosses(pendingClimbingZoom, zoom, displayZoomLevels)) {
 			redrawLoadedForZoom();
-		} else if (movedByUser && renderedPoisCapped
-				&& !map.getCameraPosition().target.equals(renderedCenter)) {
-			renderMarkers();
 		}
 	}
 
@@ -1730,41 +1702,18 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * The crag and area relations showing their pin at the zoom: at most the limit of them,
-	 * the nearest to the center, as the pins of the POIs are limited, see
-	 * getVisiblePoisToRender.
+	 * The crag and area relations showing their pin at the zoom, all of them, in the order they
+	 * were loaded: the maps leave none out, as they do the pins of the POIs.
 	 */
 	static List<ClimbingGeometryBuilder.GeometrySpec> hullLabelsToShow(
-			List<ClimbingGeometryBuilder.GeometrySpec> geometries, double zoom,
-			MapCoordinate center, int limit) {
+			List<ClimbingGeometryBuilder.GeometrySpec> geometries, double zoom) {
 		List<ClimbingGeometryBuilder.GeometrySpec> labels = new ArrayList<>();
 		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
 			if (geometry.isLabelVisibleAt(zoom)) {
 				labels.add(geometry);
 			}
 		}
-		if (labels.size() <= limit) {
-			return labels;
-		}
-		Map<ClimbingGeometryBuilder.GeometrySpec, Double> distances = new IdentityHashMap<>();
-		for (ClimbingGeometryBuilder.GeometrySpec geometry : labels) {
-			distances.put(geometry,
-					PinZoomWindows.distanceMeters(center, geometry.labelCoordinate));
-		}
-		// Stable, so those as far keep the order they were loaded in.
-		Collections.sort(labels, Comparator.comparingDouble(distances::get));
-		return new ArrayList<>(labels.subList(0, Math.max(limit, 0)));
-	}
-
-	private static int countHullLabels(List<ClimbingGeometryBuilder.GeometrySpec> geometries,
-	                                   double zoom) {
-		int count = 0;
-		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
-			if (geometry.isLabelVisibleAt(zoom)) {
-				count++;
-			}
-		}
-		return count;
+		return labels;
 	}
 
 	private Bitmap createRelationLabelBitmap(
@@ -1822,6 +1771,11 @@ public class MapLibreMapWidget {
 		Constants.MAP_EXECUTOR.execute(markerTask);
 	}
 
+	/**
+	 * Every loaded POI whose pin shows at the zoom. The maps leave none out, as they do the crag
+	 * and area pins: the route count limit of the settings, Configs.ConfigKey
+	 * .maxNodesShowCountLimit, is the A.R. view's only.
+	 */
 	private List<DisplayableGeoNode> getVisiblePoisToRender() {
 		double zoom = map.getCameraPosition().zoom;
 		List<DisplayableGeoNode> pois = new ArrayList<>();
@@ -1831,22 +1785,7 @@ public class MapLibreMapWidget {
 				pois.add(poi);
 			}
 		}
-		LatLng center = map.getCameraPosition().target;
-		int limit = configs.getInt(Configs.ConfigKey.maxNodesShowCountLimit);
-		renderedCenter = center;
-		renderedPoisCapped = limit < pois.size();
-		if (!renderedPoisCapped) {
-			return pois;
-		}
-		// The loaded area extends past the view, so the cap keeps the POIs nearest its centre.
-		// Each distance is worked out once: the sort compares them many times over.
-		Map<DisplayableGeoNode, Double> distances = new IdentityHashMap<>();
-		for (DisplayableGeoNode poi : pois) {
-			distances.put(poi, center.distanceTo(
-					new LatLng(poi.geoNode.decimalLatitude, poi.geoNode.decimalLongitude)));
-		}
-		Collections.sort(pois, Comparator.comparingDouble(distances::get));
-		return new ArrayList<>(pois.subList(0, Math.max(limit, 0)));
+		return pois;
 	}
 
 	/**
@@ -2361,7 +2300,6 @@ public class MapLibreMapWidget {
 		if (map == null) {
 			return;
 		}
-		automaticCameraMove = false;
 		buttonAnimation = new MapLibreMap.CancelableCallback() {
 			@Override
 			public void onCancel() {
@@ -2388,7 +2326,6 @@ public class MapLibreMapWidget {
 			}
 			return;
 		}
-		automaticCameraMove = true;
 		// Following eases the camera over at its zoom. Flying there (animateCamera) zooms out on
 		// the way, and as the sensors move the camera again many times a second, the next move
 		// starts from that zoom and keeps it: after a long move, the map stays zoomed out. Out of
@@ -2417,7 +2354,6 @@ public class MapLibreMapWidget {
 			return;
 		}
 		CameraPosition camera = map.getCameraPosition();
-		automaticCameraMove = true;
 		// Each rotation cancels the animation recentering on the observer, so while following,
 		// rotate around the observer instead of leaving the map behind.
 		MapCoordinate target = followObserver ? observerLocation : fromLatLng(camera.target);

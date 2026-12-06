@@ -317,7 +317,7 @@
     <string name="size_megabytes">%1$d MB</string>
     <string name="size_gigabytes">%1$d GB</string>
     <string name="visible_route_count_limit">Maximum routes visible</string>
-    <string name="visible_route_count_limit_description">The maximum number of routes shown.</string>
+    <string name="visible_route_count_limit_description">The most routes the A.R. view shows at once, the nearest. The map shows all those of its zoom.</string>
     <string name="visible_route_dist_limit">Maximum visibility distance (m)</string>
     <string name="visible_route_dist_limit_description">The maximum distance at which routes are shown.</string>
     <string name="visible_climb_style">Visible Climbing Styles</string>

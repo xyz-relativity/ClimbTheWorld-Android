@@ -190,39 +190,28 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
-	public void relationPinsAreLimitedToTheNearestToTheMiddleOfTheMap() {
+	public void everyRelationPinOfTheZoomShows() {
 		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
-		// Crags in no area in a row to the east, showing from the area level, and one whose
-		// pin comes later.
-		for (int index = 0; index < 5; index++) {
-			geometries.add(relationPin("crag" + index, 24 + index, MapZoomLevels.AREA_MIN));
+		// More crags in no area than the map ever showed at once, showing from the area level,
+		// and one whose pin comes later.
+		for (int index = 0; index < 500; index++) {
+			geometries.add(relationPin("crag" + index, 24 + index * 0.01,
+					MapZoomLevels.AREA_MIN));
 		}
 		geometries.add(relationPin("later", 26.1, 12));
-		MapCoordinate center = new MapCoordinate(45, 26.2);
 
-		List<ClimbingGeometryBuilder.GeometrySpec> all = MapLibreMapWidget.hullLabelsToShow(
-				geometries, MapZoomLevels.AREA_MIN, center, 10);
-		List<ClimbingGeometryBuilder.GeometrySpec> limited =
-				MapLibreMapWidget.hullLabelsToShow(geometries, MapZoomLevels.AREA_MIN, center,
-						3);
+		List<ClimbingGeometryBuilder.GeometrySpec> atAreaLevel =
+				MapLibreMapWidget.hullLabelsToShow(geometries, MapZoomLevels.AREA_MIN);
 		List<ClimbingGeometryBuilder.GeometrySpec> closer =
-				MapLibreMapWidget.hullLabelsToShow(geometries, 12, center, 3);
+				MapLibreMapWidget.hullLabelsToShow(geometries, 12);
 
-		// Under the limit: all showing at the zoom, as loaded.
-		assertEquals(Arrays.asList("crag0", "crag1", "crag2", "crag3", "crag4"), keys(all));
-		// Over it: the nearest to the middle of the map, nearest first.
-		assertEquals(Arrays.asList("crag2", "crag3", "crag1"), keys(limited));
-		assertEquals(Arrays.asList("later", "crag2", "crag3"), keys(closer));
-		assertTrue(MapLibreMapWidget.hullLabelsToShow(geometries, 6.9, center, 3).isEmpty());
-		assertTrue(MapLibreMapWidget.hullLabelsToShow(geometries, 12, center, 0).isEmpty());
-	}
-
-	private static List<String> keys(List<ClimbingGeometryBuilder.GeometrySpec> geometries) {
-		List<String> keys = new ArrayList<>();
-		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
-			keys.add(geometry.key);
-		}
-		return keys;
+		// All of them showing at the zoom, as loaded.
+		assertEquals(500, atAreaLevel.size());
+		assertEquals("crag0", atAreaLevel.get(0).key);
+		assertEquals("crag499", atAreaLevel.get(499).key);
+		assertEquals(501, closer.size());
+		assertEquals("later", closer.get(500).key);
+		assertTrue(MapLibreMapWidget.hullLabelsToShow(geometries, 6.9).isEmpty());
 	}
 
 	/** The hull of a named relation at the longitude, its pin showing from the zoom to 18. */

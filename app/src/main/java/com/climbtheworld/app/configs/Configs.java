@@ -296,6 +296,8 @@ public class Configs {
 		arCoreViewRefusals(-1, -1, "arCoreViewRefusals", 0),
 		// Whether the A.R. view was refused ARCore since the app started, see ArViewController.
 		arCoreViewRefusedThisRun(-1, -1, "arCoreViewRefusedThisRun", false, true),
+		// The most routes the A.R. view shows at once, the nearest, see AugmentedRealityScene. The
+		// maps show every pin of their zoom.
 		maxNodesShowCountLimit(R.string.visible_route_count_limit, -1, "visibleRoutesCountLimit",
 				100, 0, 500),
 		maxNodesShowDistanceLimit(R.string.visible_route_dist_limit, -1,
