@@ -93,7 +93,7 @@ dependencies {
     // The OpenStreetMap login page opens in a browser tab.
     implementation 'androidx.browser:browser:1.10.0'
 
-    implementation 'org.maplibre.gl:android-sdk:13.7.1'
+    implementation 'org.maplibre.gl:android-sdk:13.8.0'
 
     //multithreading handler
     implementation 'com.zsoltsafrany:needle:1.0.0'
@@ -113,7 +113,7 @@ dependencies {
     implementation 'org.locationtech.jts:jts-core:1.20.0'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.mockito:mockito-core:5.24.0'
+    testImplementation 'org.mockito:mockito-core:5.25.0'
     testImplementation 'androidx.arch.core:core-testing:2.2.0'
     testImplementation 'org.robolectric:robolectric:4.18.1'
     androidTestImplementation('androidx.test.espresso:espresso-core:3.4.0', {
