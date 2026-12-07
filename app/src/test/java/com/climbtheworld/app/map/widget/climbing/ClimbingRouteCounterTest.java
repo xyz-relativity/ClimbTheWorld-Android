@@ -675,6 +675,10 @@ public class ClimbingRouteCounterTest {
 		RouteWay.Top top = new RouteWay.Top(new JSONObject(sport.jsonNodeInfo.toString()),
 				new GeoNode(trad.jsonNodeInfo));
 		assertTrue(sportOnly.isFilteredOut(top));
+		// The top of several routes, as long as one of them matches.
+		assertFalse(sportOnly.isFilteredOut(top.with(new RouteWay.Top(
+				new JSONObject(sport.jsonNodeInfo.toString()),
+				new GeoNode(sport.jsonNodeInfo)))));
 		// Anything else holding no route, as the map's pins.
 		assertFalse(sportOnly.isFilteredOut(new GeoNode(sportCragNode.jsonNodeInfo)));
 		assertTrue(sportOnly.isFilteredOut(new GeoNode(cragNode.jsonNodeInfo)));

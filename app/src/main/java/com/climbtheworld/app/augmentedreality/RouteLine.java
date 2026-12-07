@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A {@link RouteWay} as the AR view draws it: a line on the ground up to a pin at its top, both
- * in the colour of its grade.
+ * A {@link RouteWay} as the AR view draws it: a line on the ground in the colour of its grade,
+ * up to the anchor pin at its top.
  */
 public class RouteLine {
 	public final GeoNode bottom;

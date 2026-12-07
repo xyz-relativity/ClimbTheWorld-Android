@@ -132,6 +132,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.ToLongFunction;
 
 import needle.UiRelatedTask;
 
@@ -150,6 +151,10 @@ public class MapLibreMapWidget {
 	// The crag and area pins kept drawn, as MAX_CACHED_POI_ICONS: the style holds those on the
 	// map, so this only spares drawing them again after the zoom or the view changed.
 	private static final int MAX_CACHED_HULL_LABEL_ICONS = 300;
+	// The most pixel bytes of the pin images given to the style in one call, see addImages.
+	private static final long MAX_IMAGE_BATCH_BYTES = 4 * 1024 * 1024;
+	// The pin image of the route tops, the same for them all, see poiIconKey and poiImageId.
+	private static final String ROUTE_TOP_ICON_KEY = "route_top|";
 	private static final float HULL_OUTLINE_WIDTH_DP = 1f;
 	// The hull polygons, which the fill layer fills and the outline layer draws the rings of.
 	private static final String HULL_SOURCE_ID = "ctw-hull-source";
@@ -223,6 +228,9 @@ public class MapLibreMapWidget {
 	// see invalidateData. Crossing one needs the database again, see refreshForView.
 	private static final List<Float> RELOAD_ZOOM_LEVELS =
 			Collections.singletonList(MapZoomLevels.CRAG_MIN);
+	// How far the view zooms in past the zoom its data was loaded at before the data is loaded
+	// again, for the smaller view: see isZoomedInPastLoad.
+	static final double RELOAD_ZOOM_IN_LEVELS = 2;
 	// The size MapLibre's tile cache was last given, in megabytes, see applyCacheSize.
 	private static int appliedCacheSizeMb;
 	private static final Map<Profile, SessionState> sessionStates = new EnumMap<>(Profile.class);
@@ -466,6 +474,7 @@ public class MapLibreMapWidget {
 	 * whole, its line, its bottom and its top alike, from where its line does, see
 	 * PinZoomWindows.Result.wayZoom: its top goes with it, as a crag often lists only where the
 	 * route starts. A route relation shows its start and its top with the last of its pitches.
+	 * A top several routes end at shows with the first of them to show.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 */
@@ -482,19 +491,41 @@ public class MapLibreMapWidget {
 				}
 			}
 		}
+		// Where the pins of the nodes show, which the ends of a route relation show no sooner
+		// than.
+		Map<Long, Float> nodeZooms = new HashMap<>(result);
+		// The zoom of each route relation, by the marker ID of its start.
+		Map<Long, Float> relationZooms = new HashMap<>();
+		Map<Long, RouteRelation> relations = new HashMap<>();
+		// The zoom of each top, of the routes it is the pin of, see addRouteTop.
+		Map<Long, Float> topZooms = new HashMap<>();
 		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
 			if (geometry.route == null) {
 				continue;
 			}
 			RouteRelation routeRelation = pitchRoutes.get(geometry.collection.osmID);
 			if (routeRelation != null) {
-				result.merge(markerId(routeRelation.start), geometry.minZoom, Math::max);
-				result.merge(markerId(routeRelation.top), geometry.minZoom, Math::max);
+				long startId = markerId(routeRelation.start);
+				relationZooms.merge(startId, geometry.minZoom, Math::max);
+				relations.put(startId, routeRelation);
 			} else {
 				result.put(markerId(geometry.route.bottom), geometry.minZoom);
-				result.put(markerId(geometry.route.top), geometry.minZoom);
+				if (geometry.route.bottomPinned) {
+					topZooms.merge(markerId(geometry.route.top), geometry.minZoom, Math::min);
+				} else {
+					// Its top is no pin of the route; a pin of its node still goes with it,
+					// unless it is the top of a route that has it, below.
+					result.put(markerId(geometry.route.top), geometry.minZoom);
+				}
 			}
 		}
+		for (Map.Entry<Long, Float> relationZoom : relationZooms.entrySet()) {
+			result.merge(relationZoom.getKey(), relationZoom.getValue(), Math::max);
+			long topId = markerId(relations.get(relationZoom.getKey()).top);
+			topZooms.merge(topId, Math.max(relationZoom.getValue(),
+					nodeZooms.getOrDefault(topId, relationZoom.getValue())), Math::min);
+		}
+		result.putAll(topZooms);
 		return result;
 	}
 
@@ -535,10 +566,16 @@ public class MapLibreMapWidget {
 				long poiId = features.get(0).getNumberProperty(POI_ID_PROPERTY).longValue();
 				DisplayableGeoNode poi = renderedPois.get(poiId);
 				// The top of a route, and the start of a route relation, leave the details to the
-				// route, as in the AR view.
+				// route, as in the AR view. The top of several routes lists them, see
+				// NodeDialogBuilder.showNodeInfoDialog; an editor, which takes the taps to add
+				// what is tapped, cannot tell which of them is meant.
 				if (poi != null && poi.geoNode instanceof RouteStandIn) {
-					poi = new DisplayableGeoNode(((RouteStandIn) poi.geoNode).route,
-							poi.isShowPoiInfoDialog());
+					List<GeoNode> routes = ((RouteStandIn) poi.geoNode).routes;
+					if (routes.size() == 1) {
+						poi = new DisplayableGeoNode(routes.get(0), poi.isShowPoiInfoDialog());
+					} else if (onPoiClickListener != null) {
+						return true;
+					}
 				}
 				if (poi != null && onPoiClickListener != null) {
 					onPoiClickListener.onPoiClick(poi);
@@ -1464,9 +1501,10 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Pins the top of a route mapped as a way when its bottom has a pin, as the AR view does: in
-	 * the colour of the grade, in place of a route_top pin on the same node. The top goes with the
-	 * line, so it shows even when the bottom of a long route is beyond the loaded area.
+	 * Pins the top of a route mapped as a way when its bottom has a pin, as the AR view does: the
+	 * anchor pin, in place of a route_top pin on the same node, and one for all the routes ending
+	 * at the node. The top goes with the line, so it shows even when the bottom of a long route
+	 * is beyond the loaded area.
 	 */
 	static void addRouteTop(Map<Long, DisplayableGeoNode> pois, RouteWay route) {
 		if (route.bottomPinned) {
@@ -1485,19 +1523,30 @@ public class MapLibreMapWidget {
 
 	private static void addTop(Map<Long, DisplayableGeoNode> pois, RouteWay.Top top) {
 		DisplayableGeoNode pinned = pois.get(markerId(top));
-		// The top of a pitch can be the bottom of the next one, which keeps its pin.
-		if (pinned == null || pinned.geoNode.isRouteTop()) {
+		if (pinned != null && pinned.geoNode instanceof RouteWay.Top) {
+			// Another route ends at the node: they share the pin.
+			pois.put(markerId(top),
+					new DisplayableGeoNode(((RouteWay.Top) pinned.geoNode).with(top)));
+		} else if (pinned == null || pinned.geoNode.isRouteTop()) {
+			// The top of a pitch can be the bottom of the next one, which keeps its pin.
 			pois.put(markerId(top), new DisplayableGeoNode(top));
 		}
 	}
 
 	/**
-	 * Whether the POI shows as a ghost. The top of a route, and the start of a route relation, go
-	 * with the route.
+	 * Whether the POI shows as a ghost. The start of a route relation goes with the route, and
+	 * the top of routes with the last of them the display filters leave.
 	 */
 	private boolean isGhost(GeoNode poi) {
-		return forceGhostPois
-				|| !NodeDisplayFilters.matchFilters(configs, RouteStandIn.routeOf(poi));
+		if (forceGhostPois) {
+			return true;
+		}
+		for (GeoNode route : RouteStandIn.routesOf(poi)) {
+			if (NodeDisplayFilters.matchFilters(configs, route)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -1541,10 +1590,11 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Shows the data for the view as it is now, loading it again only when needed: once the view
-	 * leaves the padded area loaded last time, or the zoom crosses a level at which more is
-	 * loaded. A zoom crossing a level at which what is drawn of the loaded data changes is drawn
-	 * from it. Following the observer or the compass moves the camera many times a second, and
-	 * a pan or a zoom seldom needs the database again.
+	 * leaves the padded area loaded last time, the zoom crosses a level at which more is
+	 * loaded, or the view has zoomed in well past the one it was loaded for, see
+	 * isZoomedInPastLoad. A zoom crossing a level at which what is drawn of the loaded data
+	 * changes is drawn from it. Following the observer or the compass moves the camera many
+	 * times a second, and a pan or a zoom seldom needs the database again.
 	 */
 	private void refreshForView() {
 		if (!styleLoaded || map == null) {
@@ -1555,7 +1605,8 @@ public class MapLibreMapWidget {
 		boolean covered = loadedBounds != null
 				&& loadedBounds.contains(new MapCoordinate(visible.getNorth(), visible.getEast()))
 				&& loadedBounds.contains(new MapCoordinate(visible.getSouth(), visible.getWest()))
-				&& !MapZoomLevels.crosses(loadedZoom, zoom, RELOAD_ZOOM_LEVELS);
+				&& !MapZoomLevels.crosses(loadedZoom, zoom, RELOAD_ZOOM_LEVELS)
+				&& !isZoomedInPastLoad(loadedZoom, zoom);
 		if (!covered || (!dataTaskRunning && !dataLoaded)) {
 			invalidateData();
 			return;
@@ -1568,6 +1619,18 @@ public class MapLibreMapWidget {
 		if (MapZoomLevels.crosses(pendingClimbingZoom, zoom, displayZoomLevels)) {
 			redrawLoadedForZoom();
 		}
+	}
+
+	/**
+	 * Whether the view has zoomed in so far past the zoom its data was loaded at that the data
+	 * is loaded again for it. The map draws the pin of everything loaded that shows at the
+	 * zoom, each an image of its own, wherever it is in the loaded area: zoomed in from a wide
+	 * view with no loading, that is every crag of a region hundreds of times the screen, and
+	 * all its nodes kept in memory, which the app runs out of. Loaded again, it holds and draws
+	 * what is in and around the view.
+	 */
+	static boolean isZoomedInPastLoad(double loadedZoom, double zoom) {
+		return zoom - loadedZoom >= RELOAD_ZOOM_IN_LEVELS;
 	}
 
 	/** The part of the map on screen, or null before the map is ready. */
@@ -1734,9 +1797,7 @@ public class MapLibreMapWidget {
 						bitmap != null ? bitmap : createRelationLabelBitmap(geometry));
 			}
 		}
-		if (!newImages.isEmpty()) {
-			style.addImages(newImages);
-		}
+		addImages(style, newImages);
 		renderedHullLabelImages = usedImages;
 	}
 
@@ -1837,8 +1898,7 @@ public class MapLibreMapWidget {
 	                               PreparedPins prepared) {
 		poi.setGhost(isGhost(poi.geoNode));
 		String iconKey = poiIconKey(poi);
-		String imageId =
-				"ctw-poi-" + poi.geoNode.osmID + "-" + Integer.toUnsignedString(iconKey.hashCode());
+		String imageId = poiImageId(poi, iconKey);
 		if (!registeredImages.contains(imageId) && !prepared.newImages.containsKey(imageId)) {
 			Bitmap bitmap = poiBitmaps.get(iconKey);
 			if (bitmap == null) {
@@ -1875,9 +1935,7 @@ public class MapLibreMapWidget {
 				newImages.put(image.getKey(), image.getValue());
 			}
 		}
-		if (!newImages.isEmpty()) {
-			style.addImages(newImages);
-		}
+		addImages(style, newImages);
 		List<String> features = new ArrayList<>(renderedHullLabelFeatures);
 		features.addAll(prepared.features);
 		source.setGeoJson(ClimbingGeometryBuilder.featureCollection(features));
@@ -1915,6 +1973,46 @@ public class MapLibreMapWidget {
 		}
 	}
 
+	/**
+	 * Adds the pin images to the style, a few at a time. The style copies the pixels of all the
+	 * images of a call onto the Java heap before it takes them, about 0.1 MB a pin: the pins of
+	 * a view holding thousands, given in one call, fill the heap, and the app is out of memory.
+	 * Given a few at a time, the copies of a call are let go before those of the next are made.
+	 */
+	private static void addImages(Style style, Map<String, Bitmap> images) {
+		for (HashMap<String, Bitmap> batch
+				: imageBatches(images, Bitmap::getByteCount, MAX_IMAGE_BATCH_BYTES)) {
+			style.addImages(batch);
+		}
+	}
+
+	/**
+	 * The images in batches of at most the given bytes each, none empty. An image bigger than
+	 * that goes alone.
+	 *
+	 * @param bytes the size of an image
+	 */
+	static <T> List<HashMap<String, T>> imageBatches(Map<String, T> images,
+	                                                 ToLongFunction<T> bytes, long maxBytes) {
+		List<HashMap<String, T>> batches = new ArrayList<>();
+		HashMap<String, T> batch = new HashMap<>();
+		long batchBytes = 0;
+		for (Map.Entry<String, T> image : images.entrySet()) {
+			long size = bytes.applyAsLong(image.getValue());
+			if (!batch.isEmpty() && batchBytes + size > maxBytes) {
+				batches.add(batch);
+				batch = new HashMap<>();
+				batchBytes = 0;
+			}
+			batch.put(image.getKey(), image.getValue());
+			batchBytes += size;
+		}
+		if (!batch.isEmpty()) {
+			batches.add(batch);
+		}
+		return batches;
+	}
+
 	/** A map holding at most the given number of entries, dropping the least recently used. */
 	static <K, V> Map<K, V> lruCache(int maxSize) {
 		return new LinkedHashMap<K, V>(16, 0.75f, true) {
@@ -1927,9 +2025,13 @@ public class MapLibreMapWidget {
 
 	/**
 	 * What the pin of a POI is drawn from, so that a pin is drawn again only when it changes. A
-	 * route top has a pin of its own.
+	 * route top has a pin of its own, the same for every top: the anchor pin shows nothing of
+	 * its node or its routes, only whether it is faded.
 	 */
 	static String poiIconKey(DisplayableGeoNode poi) {
+		if (poi.geoNode.isRouteTop()) {
+			return ROUTE_TOP_ICON_KEY + poi.getAlpha();
+		}
 		StringBuilder styles = new StringBuilder();
 		for (GeoNode.ClimbingStyle style : poi.geoNode.getPinStyles()) {
 			styles.append(style.name()).append(',');
@@ -1943,6 +2045,19 @@ public class MapLibreMapWidget {
 				+ "|" + ClimbingRouteCounter.pinGradesKey(poi.geoNode.pinGrades)
 				+ "|" + poi.geoNode.getKey(ClimbingTags.KEY_LENGTH)
 				+ "|" + poi.geoNode.getLevelId(ClimbingTags.KEY_GRADE_TAG);
+	}
+
+	/**
+	 * The style image of the pin of a POI. Each POI has its own, but the route tops, which share
+	 * one for all those drawn alike: a crag's routes have as many tops as starts, so half the
+	 * pin images of a view would be copies of it.
+	 *
+	 * @param iconKey what the pin is drawn from, see poiIconKey
+	 */
+	static String poiImageId(DisplayableGeoNode poi, String iconKey) {
+		String drawn = Integer.toUnsignedString(iconKey.hashCode());
+		return poi.geoNode.isRouteTop() ? "ctw-poi-top-" + drawn
+				: "ctw-poi-" + poi.geoNode.osmID + "-" + drawn;
 	}
 
 	/**

@@ -58,10 +58,10 @@ public final class ClimbingParent {
 
 	/**
 	 * For a POI as the map pins it: the route it stands for, see RouteStandIn, as the POI's info
-	 * dialog shows that route.
+	 * dialog shows that route; the first of them for the top of several, which lists them.
 	 */
 	public static ClimbingParent load(Context context, GeoNode poi) {
-		GeoNode feature = RouteStandIn.routeOf(poi);
+		GeoNode feature = RouteStandIn.routesOf(poi).get(0);
 		OsmEntity.EntityOsmType osmType;
 		try {
 			osmType = OsmEntity.EntityOsmType.valueOf(

@@ -12,6 +12,9 @@ import com.climbtheworld.app.utils.views.dialogs.NodeDialogBuilder;
 public class DisplayableGeoNode {
 	public static final int CLUSTER_DEFAULT_COLOR = Color.parseColor("#ff0088ff");
 	public static final int POI_DEFAULT_COLOR = Color.parseColor("#ffeeeeee");
+	// The top of a route: its anchor, white, in no grade's colour, as it is that of all the
+	// routes ending there.
+	public static final int ROUTE_TOP_COLOR = Color.WHITE;
 	// Translucency shared by every convex hull fill, on the map and in the AR view: light, so the
 	// map and the rock show through, and a crag inside its area stays readable where the two fills
 	// stack.

@@ -160,6 +160,11 @@
     <string name="route">Voie</string>
     <string name="route_description">Le tracé d’une ascension donnée, ou un enchaînement de mouvements prédéfini.</string>
     <string name="route_top_note">Ceci est le sommet d’une voie. Sa cotation et ses autres détails se trouvent sur son départ.</string>
+    <plurals name="route_top_routes">
+        <item quantity="one">%d voie se termine ici</item>
+        <item quantity="many">%d de voies se terminent ici</item>
+        <item quantity="other">%d voies se terminent ici</item>
+    </plurals>
     <string name="crag">Secteur</string>
     <string name="crag_description">Une petite zone avec des voies d’escalade, souvent une petite falaise ou quelques blocs.</string>
     <string name="area">Site</string>

@@ -1,11 +1,12 @@
 package com.climbtheworld.app.augmentedreality;
 
+import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.database.GeoNode;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,8 +29,8 @@ public class RouteLines {
 
 	private List<RouteLine> routes = Collections.emptyList();
 	private final Set<Long> topIds = new HashSet<>();
-	// The tops that show along with their own route, by their node, see getTop.
-	private final Map<Long, RouteWay.Top> ownTops = new HashMap<>();
+	// The tops that are pinned, by their node, see getTop.
+	private Map<Long, RouteWay.Top> tops = Collections.emptyMap();
 	private boolean changed;
 	private final LayoutOrigin origin = new LayoutOrigin();
 	private int terrainVersion;
@@ -38,29 +39,50 @@ public class RouteLines {
 	/**
 	 * Replaces the routes.
 	 *
-	 * @return the routes no longer there, whose top pins are to go
+	 * @param relations the route relations, whose tops are pinned along with those of the routes
+	 *                  of their own
+	 * @return the tops whose pin is to go: those no longer there, and those whose routes are no
+	 * longer the same, as a pin is kept for any top of its node
 	 */
-	public List<RouteLine> setRoutes(List<RouteLine> loaded) {
-		Set<Long> loadedTops = new HashSet<>();
-		ownTops.clear();
+	public List<RouteWay.Top> setRoutes(List<RouteLine> loaded, List<RouteRelation> relations) {
+		List<RouteWay.Top> pinned = new ArrayList<>();
+		for (RouteRelation relation : relations) {
+			pinned.add(relation.top);
+		}
+		topIds.clear();
 		for (RouteLine route : loaded) {
-			loadedTops.add(route.top.getID());
+			topIds.add(route.top.getID());
 			// A pitch of a route relation leaves its top to the relation.
 			if (route.routeRelation == null) {
-				ownTops.put(route.top.getID(), route.top);
+				pinned.add(route.top);
 			}
 		}
-		List<RouteLine> removed = new ArrayList<>();
-		for (RouteLine route : routes) {
-			if (!loadedTops.contains(route.top.getID())) {
-				removed.add(route);
+		Map<Long, RouteWay.Top> loadedTops = RouteWay.Top.byNode(pinned);
+		List<RouteWay.Top> stale = new ArrayList<>();
+		for (RouteWay.Top earlier : tops.values()) {
+			RouteWay.Top top = loadedTops.get(earlier.getID());
+			if (top == null || !sameRoutes(earlier, top)) {
+				stale.add(earlier);
 			}
 		}
 		routes = loaded;
-		topIds.clear();
-		topIds.addAll(loadedTops);
+		tops = loadedTops;
 		changed = true;
-		return removed;
+		return stale;
+	}
+
+	// Whether a tap on either opens the same routes, as they are now.
+	private static boolean sameRoutes(RouteWay.Top earlier, RouteWay.Top loaded) {
+		if (earlier.routes.size() != loaded.routes.size()) {
+			return false;
+		}
+		for (int index = 0; index < earlier.routes.size(); index++) {
+			if (!earlier.routes.get(index).toJSONString().equals(
+					loaded.routes.get(index).toJSONString())) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -105,15 +127,20 @@ public class RouteLines {
 	}
 
 	/**
-	 * The top that shows at a node along with its own route, and not with a route relation the
-	 * route is a pitch of. Of the routes ending at the node, it is the last one's: pins as far
-	 * as each other are stacked last first, and they share the one view of their node, which is
-	 * drawn from the first of them.
+	 * The top pinned at a node: the one top of all the routes ending there, those mapped as a way
+	 * and the route relations, but not their pitches, which leave it to the relation.
 	 *
 	 * @return the top, null when no route of its own ends at the node
 	 */
 	public RouteWay.Top getTop(long nodeId) {
-		return ownTops.get(nodeId);
+		return tops.get(nodeId);
+	}
+
+	/**
+	 * @return the tops that are pinned, one for each node routes end at, see getTop
+	 */
+	public Collection<RouteWay.Top> getTops() {
+		return tops.values();
 	}
 
 	/** Where the routes were laid out from, as of the last {@link #update} */

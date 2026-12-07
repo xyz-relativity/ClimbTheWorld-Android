@@ -94,6 +94,8 @@ public class AugmentedRealityScene {
 	private final RouteLines routeLines = new RouteLines();
 	// The routes whose line shows, as of the last view update.
 	private final List<RouteLine> shownRoutes = new ArrayList<>();
+	// The nodes of the tops a route on show ends at, as of the last frame.
+	private final Set<Long> shownTops = new HashSet<>();
 	private final TerrainWireframe.ElevationSource groundElevations = this::getGroundElevation;
 	// Where the bottom pins stand, see getElevation.
 	private final RouteLines.BottomElevation routeBottomElevations =
@@ -621,23 +623,10 @@ public class AugmentedRealityScene {
 							}
 						}
 						arViewManager.setRouteNumbers(activity, routeNumbers);
-						// Likewise for the tops of the routes mapped as a way, as one whose grade
-						// a download changed.
-						Map<Long, RouteWay.Top> earlierTops = new HashMap<>();
-						for (RouteLine earlier : routeLines.getRoutes()) {
-							RouteWay.Top top = routeLines.getTop(earlier.top.getID());
-							if (top != null) {
-								earlierTops.put(top.getID(), top);
-							}
-						}
-						for (RouteLine removed : routeLines.setRoutes(routes)) {
-							arViewManager.removePOIFromView(removed.top);
-						}
-						for (RouteWay.Top earlier : earlierTops.values()) {
-							RouteWay.Top loaded = routeLines.getTop(earlier.getID());
-							if (loaded != null && !drawsAlike(earlier, loaded)) {
-								arViewManager.removePOIFromView(earlier);
-							}
+						// Likewise for the tops of the routes, as one another route now ends at:
+						// a tap on its pin opens its routes.
+						for (RouteWay.Top stale : routeLines.setRoutes(routes, relations)) {
+							arViewManager.removePOIFromView(stale);
 						}
 						setRouteRelations(relations);
 						onLoaded.run();
@@ -850,6 +839,7 @@ public class AugmentedRealityScene {
 				// Route relations show as a route pin at their start, as the routes of their own
 				// do, and on the terrain, along with their pitches below, up to a pin at their
 				// top, as the routes mapped as a way do.
+				shownTops.clear();
 				for (RouteRelation relation : routeRelations) {
 					boolean shown = isRouteShown(relation.start);
 					if (shown && isShownAmongOnly(only, seeThrough, relation.start.getID())
@@ -859,12 +849,8 @@ public class AugmentedRealityScene {
 					} else {
 						arViewManager.hidePOIFromView(relation.start);
 					}
-					if (shown && only == null && useTerrain
-							&& placeInView(relation.top, false, true, observerElevation,
-							maxViewAngle)) {
-						visible.add(relation.top);
-					} else {
-						arViewManager.hidePOIFromView(relation.top);
+					if (shown && only == null && useTerrain) {
+						shownTops.add(relation.top.getID());
 					}
 				}
 
@@ -875,11 +861,9 @@ public class AugmentedRealityScene {
 				for (RouteLine route : routeLines.getRoutes()) {
 					// Neither the lines nor the tops show along with only some pins.
 					if (only != null) {
-						arViewManager.hidePOIFromView(route.top);
-						continue;
+						break;
 					}
 					// A pitch of a route relation shows along with the route, which has the top.
-					// Its own top may be the route's, so it is left on the view.
 					if (route.routeRelation != null) {
 						if (useTerrain && isRouteShown(route.routeRelation.start)) {
 							shownRoutes.add(route);
@@ -889,13 +873,19 @@ public class AugmentedRealityScene {
 					GeoNode bottom = useTerrain ? boundingBoxPOIs.get(route.bottom.getID()) : null;
 					if (bottom != null && isRouteShown(bottom)) {
 						shownRoutes.add(route);
-						if (placeInView(route.top, false, true, observerElevation,
-								maxViewAngle)) {
-							visible.add(route.top);
-							continue;
-						}
+						shownTops.add(route.top.getID());
 					}
-					arViewManager.hidePOIFromView(route.top);
+				}
+				// The routes ending at the same node share its anchor, and so one pin, which
+				// shows along with any of them. It is settled once for them all: shown for one
+				// route and hidden for the next, on every frame, it would let go of every press.
+				for (RouteWay.Top top : routeLines.getTops()) {
+					if (shownTops.contains(top.getID()) && placeInView(top, false, true,
+							observerElevation, maxViewAngle)) {
+						visible.add(top);
+					} else {
+						arViewManager.hidePOIFromView(top);
+					}
 				}
 				if (only == null) {
 					updateRouteLines(useTerrain, observerElevation);

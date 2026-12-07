@@ -18,6 +18,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -72,7 +73,7 @@ public class RouteLineTest {
 		assertEquals(routeWay.bottom.getID(), route.bottom.getID());
 		assertEquals(routeWay.top.getID(), route.top.getID());
 		assertEquals(routeWay.color, route.color);
-		assertSame("A tap shows the route", route.bottom, route.top.route);
+		assertSame("A tap shows the route", route.bottom, route.top.routes.get(0));
 
 		nodes.remove(14288355603L);
 		assertNull(RouteLine.fromWay(way, nodes));
@@ -103,33 +104,49 @@ public class RouteLineTest {
 	}
 
 	@Test
-	public void routesGoneAreGiven() throws JSONException {
+	public void topsGoneOrOfOtherRoutesAreGiven() throws JSONException {
 		OsmNode bottom = bottom();
-		RouteLine kept = RouteLine.fromWay(way(routeWayTags(), bottom, top()), nodes);
+		OsmNode top = top();
+		RouteLine kept = RouteLine.fromWay(way(routeWayTags(), bottom, top), nodes);
 		RouteLine gone = RouteLine.fromWay(way(routeWayTags(), bottom,
 				node(3, 46.226, -73.7403, new JSONObject())), nodes);
 		RouteLines routeLines = new RouteLines();
-		assertTrue(routeLines.setRoutes(Arrays.asList(kept, gone)).isEmpty());
+		assertTrue(routeLines.setRoutes(Arrays.asList(kept, gone),
+				Collections.emptyList()).isEmpty());
 		assertTrue(routeLines.isTop(3));
 
-		RouteLine reloaded = RouteLine.fromWay(way(routeWayTags(), bottom, top()), nodes);
-		List<RouteLine> removed = routeLines.setRoutes(Collections.singletonList(reloaded));
-		assertEquals(Collections.singletonList(gone), removed);
-		assertTrue(routeLines.isTop(14288355603L));
+		// Loaded again as it was, the top keeps its pin.
+		RouteLine reloaded = RouteLine.fromWay(way(routeWayTags(), bottom, top), nodes);
+		List<RouteWay.Top> stale = routeLines.setRoutes(Collections.singletonList(reloaded),
+				Collections.emptyList());
+		assertEquals(Collections.singletonList(gone.top), stale);
+		assertSame(gone.top, stale.get(0));
+		assertTrue(routeLines.isTop(top.osmID));
 		assertFalse(routeLines.isTop(3));
 		assertFalse(routeLines.isTop(bottom.osmID));
+
+		// Another route now ends there: a tap on the pin opens other routes.
+		RouteLine neighbour = RouteLine.fromWay(way(routeWayTags(),
+				node(4, 46.226, -73.7404, new JSONObject()), top), nodes);
+		stale = routeLines.setRoutes(Arrays.asList(reloaded, neighbour),
+				Collections.emptyList());
+		assertEquals(1, stale.size());
+		assertSame(reloaded.top, stale.get(0));
 	}
 
 	@Test
-	public void topIsThatOfTheLastRouteOfItsOwnEndingThere() throws JSONException {
+	public void topIsThatOfAllTheRoutesOfTheirOwnEndingThere() throws JSONException {
 		OsmNode bottom = bottom();
 		OsmNode top = top();
 		RouteLine first = RouteLine.fromWay(way(routeWayTags(), bottom, top), nodes);
 		RouteLine last = RouteLine.fromWay(way(routeWayTags(),
 				node(3, 46.226, -73.7403, new JSONObject()), top), nodes);
 		RouteLines routeLines = new RouteLines();
-		routeLines.setRoutes(Arrays.asList(first, last));
-		assertSame(last.top, routeLines.getTop(top.osmID));
+		routeLines.setRoutes(Arrays.asList(first, last), Collections.emptyList());
+		RouteWay.Top shared = routeLines.getTop(top.osmID);
+		assertEquals(top.osmID, shared.getID());
+		assertEquals(Arrays.asList(first.bottom, last.bottom), shared.routes);
+		assertEquals(Collections.singletonList(shared), new ArrayList<>(routeLines.getTops()));
 		assertNull(routeLines.getTop(bottom.osmID));
 
 		// A pitch of a route relation leaves its top to the relation.
@@ -139,23 +156,33 @@ public class RouteLineTest {
 						.put("ref", 1568644445L).put("role", "")))
 				.put("tags", routeWayTags().put("type", "route").put("route", "climbing")));
 		relation.osmNodes = Arrays.asList(bottom.osmID, top.osmID);
+		RouteRelation routeRelation = RouteRelation.fromRelation(relation, nodes);
 		RouteLine pitch = RouteLine.fromWay(way(routeWayTags(), bottom, top), nodes,
-				RouteRelation.fromRelation(relation, nodes));
+				routeRelation);
 		assertEquals(relation.osmID, pitch.routeRelation.route.osmID);
-		routeLines.setRoutes(Collections.singletonList(pitch));
+		routeLines.setRoutes(Collections.singletonList(pitch), Collections.emptyList());
 		assertTrue(routeLines.isTop(top.osmID));
 		assertNull(routeLines.getTop(top.osmID));
 
 		// Along with a route of its own, the top is that route's.
-		routeLines.setRoutes(Arrays.asList(first, pitch));
+		routeLines.setRoutes(Arrays.asList(first, pitch), Collections.emptyList());
 		assertSame(first.top, routeLines.getTop(top.osmID));
+
+		// The relation has its top, which a route of its own ending there shares.
+		routeLines.setRoutes(Collections.singletonList(pitch),
+				Collections.singletonList(routeRelation));
+		assertSame(routeRelation.top, routeLines.getTop(top.osmID));
+		routeLines.setRoutes(Arrays.asList(last, pitch),
+				Collections.singletonList(routeRelation));
+		assertEquals(Arrays.asList(routeRelation.route, last.bottom),
+				routeLines.getTop(top.osmID).routes);
 	}
 
 	@Test
 	public void laidOutAroundTheObserverOnce() throws JSONException {
 		RouteLine route = RouteLine.fromWay(way(routeWayTags(), bottom(), top()), nodes);
 		RouteLines routeLines = new RouteLines();
-		routeLines.setRoutes(Collections.singletonList(route));
+		routeLines.setRoutes(Collections.singletonList(route), Collections.emptyList());
 		int[] bottomLookups = {0};
 		RouteLines.BottomElevation bottoms = (node, distance) -> {
 			bottomLookups[0]++;

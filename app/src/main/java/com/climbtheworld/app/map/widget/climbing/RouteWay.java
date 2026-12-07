@@ -13,28 +13,72 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
 /**
  * A route mapped as a way from its bottom to its top (climbing=route), which the map and the AR
- * view draw as a line up to a pin at its top, both in the colour of its grade. The grade and the
- * other details of the route are on its bottom, see route_top_note, or else on the way.
+ * view draw as a line in the colour of its grade, up to the anchor pin at its top. The grade and
+ * the other details of the route are on its bottom, see route_top_note, or else on the way.
  */
 public final class RouteWay {
-	private static final String GRADE_TAG_PREFIX = ClimbingTags.KEY_CLIMBING
-			+ ClimbingTags.KEY_SEPARATOR + ClimbingTags.KEY_GRADE + ClimbingTags.KEY_SEPARATOR;
-
 	/**
-	 * The top of a route as a POI. It carries the grade of the route, so its pin takes the colour
-	 * of it, and leaves the rest to the route.
+	 * The top of the routes ending at a node, as a POI: the anchor they share, which says nothing
+	 * of any one of them, so its pin is the same whatever they are and however many, and leaves
+	 * their grades and the rest to the routes.
 	 */
 	public static final class Top extends RouteStandIn {
 		Top(JSONObject jsonNodeInfo, GeoNode route) {
-			super(jsonNodeInfo, route);
+			super(jsonNodeInfo, Collections.singletonList(route));
+		}
+
+		private Top(JSONObject jsonNodeInfo, List<GeoNode> routes) {
+			super(jsonNodeInfo, routes);
+		}
+
+		/**
+		 * @return the top of the routes of both, which end at the same node; this one when the
+		 * other brings no route of its own
+		 */
+		public Top with(Top other) {
+			List<GeoNode> merged = new ArrayList<>(routes);
+			for (GeoNode route : other.routes) {
+				if (!holds(merged, route)) {
+					merged.add(route);
+				}
+			}
+			return merged.size() == routes.size() ? this : new Top(jsonNodeInfo, merged);
+		}
+
+		// A route mapped as a way and a route relation may share an ID.
+		private static boolean holds(List<GeoNode> routes, GeoNode route) {
+			for (GeoNode held : routes) {
+				if (held.osmID == route.osmID && osmType(held).equals(osmType(route))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private static String osmType(GeoNode route) {
+			return route.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE);
+		}
+
+		/**
+		 * One top for each node: several routes ending at the same node share its anchor, and so
+		 * its pin.
+		 *
+		 * @param tops the tops of the routes, each of its own route
+		 * @return the tops by the ID of their node, in the order of their first route
+		 */
+		public static Map<Long, Top> byNode(Iterable<Top> tops) {
+			Map<Long, Top> result = new LinkedHashMap<>();
+			for (Top top : tops) {
+				result.merge(top.getID(), top, Top::with);
+			}
+			return result;
 		}
 	}
 
@@ -89,16 +133,15 @@ public final class RouteWay {
 			path.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 		}
 		return new RouteWay(bottom, DataManager.hasPin(bottomNode),
-				toTop(nodePath.get(nodePath.size() - 1), gradeTags, bottom),
+				toTop(nodePath.get(nodePath.size() - 1), bottom),
 				gradeColor(gradeTags), Collections.unmodifiableList(path));
 	}
 
 	/**
-	 * @param gradeTags the tags holding the grade of the route
-	 * @param route     the route the top stands for
-	 * @return the top of the route, at the node, as a route_top in the grade of the route
+	 * @param route the route the top stands for
+	 * @return the top of the route, at the node, as a route_top
 	 */
-	static Top toTop(OsmNode node, JSONObject gradeTags, GeoNode route) throws JSONException {
+	static Top toTop(OsmNode node, GeoNode route) throws JSONException {
 		JSONObject topInfo = new JSONObject(node.jsonNodeInfo.toString());
 		JSONObject topTags = topInfo.optJSONObject(ClimbingTags.KEY_TAGS);
 		if (topTags == null) {
@@ -109,12 +152,6 @@ public final class RouteWay {
 		topTags.put(ClimbingTags.KEY_CLIMBING, ClimbingTags.VALUE_ROUTE_TOP);
 		if (!topTags.has(ClimbingTags.KEY_SPORT)) {
 			topTags.put(ClimbingTags.KEY_SPORT, ClimbingTags.VALUE_CLIMBING);
-		}
-		for (Iterator<String> keys = gradeTags.keys(); keys.hasNext(); ) {
-			String key = keys.next();
-			if (key.toLowerCase(Locale.ROOT).startsWith(GRADE_TAG_PREFIX)) {
-				topTags.put(key, gradeTags.get(key));
-			}
 		}
 		return new Top(topInfo, route);
 	}
