@@ -3,27 +3,50 @@ package com.climbtheworld.app.map.style;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The application's supported basemap styles.
  */
 public final class MapStyleRegistry {
+	private static final String LIBERTY_URL = "https://tiles.openfreemap.org/styles/liberty";
+	// Liberty's rivers in tunnels, the first of its layers drawn over the relief: its other
+	// rivers, lakes, roads and labels come after them.
+	private static final String LIBERTY_SHADING_BELOW = "waterway_tunnel";
+	// Liberty's glaciers: a ground coloured under them covers Liberty's background, parks, towns,
+	// woods and grass, and leaves its glaciers, wetlands and the rest of its land cover over it.
+	private static final String LIBERTY_GROUND_BELOW = "landcover_ice";
+
 	// With the relief shaded in, see TerrainShading: under its rivers, lakes, roads and labels,
 	// over its land cover.
 	public static final MapStyleDefinition OPEN_FREE_MAP_LIBERTY = new MapStyleDefinition(
 			"openfreemap-liberty",
 			"OpenFreeMap Liberty",
-			"https://tiles.openfreemap.org/styles/liberty",
-			"waterway_tunnel");
-	// Raster tiles wrapped in a bundled style, which also points at OpenFreeMap's glyphs for the
-	// cluster labels.
-	public static final MapStyleDefinition OPEN_TOPO_MAP = new MapStyleDefinition(
-			"opentopomap",
-			"OpenTopoMap",
-			"asset://maplibre/opentopomap.json");
+			LIBERTY_URL,
+			LIBERTY_SHADING_BELOW);
+	// Liberty with its ground tinted by elevation, see ColorReliefShading, and the relief shaded
+	// over it.
+	public static final MapStyleDefinition OPEN_FREE_MAP_COLOR_RELIEF = new MapStyleDefinition(
+			"openfreemap-color-relief",
+			"Colour relief",
+			LIBERTY_URL,
+			LIBERTY_SHADING_BELOW,
+			MapStyleDefinition.Ground.COLOR_RELIEF,
+			LIBERTY_GROUND_BELOW);
+	// Liberty with its ground coloured by slope, see SlopeShading, and the relief shaded over it.
+	public static final MapStyleDefinition OPEN_FREE_MAP_SLOPES = new MapStyleDefinition(
+			"openfreemap-slopes",
+			"Slopes",
+			LIBERTY_URL,
+			LIBERTY_SHADING_BELOW,
+			MapStyleDefinition.Ground.SLOPES,
+			LIBERTY_GROUND_BELOW);
 
 	private static final List<MapStyleDefinition> AVAILABLE_STYLES = Collections.unmodifiableList(
-			Arrays.asList(OPEN_FREE_MAP_LIBERTY, OPEN_TOPO_MAP));
+			Arrays.asList(OPEN_FREE_MAP_LIBERTY, OPEN_FREE_MAP_COLOR_RELIEF, OPEN_FREE_MAP_SLOPES));
+	// The styles no longer offered, by the id saved for them, and the style shown in their place.
+	private static final Map<String, MapStyleDefinition> REPLACED_STYLES =
+			Collections.singletonMap("opentopomap", OPEN_FREE_MAP_COLOR_RELIEF);
 
 	private MapStyleRegistry() {
 	}
@@ -38,7 +61,8 @@ public final class MapStyleRegistry {
 				return style;
 			}
 		}
-		return getDefaultStyle();
+		MapStyleDefinition replacement = REPLACED_STYLES.get(id);
+		return replacement != null ? replacement : getDefaultStyle();
 	}
 
 	public static List<MapStyleDefinition> getAvailableStyles() {

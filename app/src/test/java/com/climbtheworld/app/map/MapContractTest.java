@@ -16,6 +16,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 public class MapContractTest {
 	@Test
@@ -210,21 +211,62 @@ public class MapContractTest {
 	}
 
 	@Test
-	public void styleRegistryOffersOpenTopoMapAfterTheDefault() {
-		assertEquals(MapStyleRegistry.OPEN_TOPO_MAP, MapStyleRegistry.getStyle("opentopomap"));
-		assertEquals("asset://maplibre/opentopomap.json",
-				MapStyleRegistry.OPEN_TOPO_MAP.getStyleUrl());
+	public void styleRegistryCyclesLibertyColorReliefThenSlopes() {
 		assertEquals(Arrays.asList(MapStyleRegistry.OPEN_FREE_MAP_LIBERTY,
-				MapStyleRegistry.OPEN_TOPO_MAP), MapStyleRegistry.getAvailableStyles());
+				MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF, MapStyleRegistry.OPEN_FREE_MAP_SLOPES),
+				MapStyleRegistry.getAvailableStyles());
 	}
 
 	@Test
-	public void styleRegistryShadesTheReliefOnlyOverLiberty() {
+	public void styleRegistryOffersColorReliefOverLibertyAfterTheDefault() {
+		MapStyleDefinition colorRelief = MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF;
+		assertEquals(colorRelief, MapStyleRegistry.getStyle("openfreemap-color-relief"));
+		assertEquals("openfreemap-color-relief", colorRelief.getId());
+		assertEquals(MapStyleRegistry.OPEN_FREE_MAP_LIBERTY.getStyleUrl(),
+				colorRelief.getStyleUrl());
+		assertEquals(colorRelief, MapStyleRegistry.getAvailableStyles().get(1));
+	}
+
+	@Test
+	public void styleRegistryShowsTheColorReliefInPlaceOfOpenTopoMap() {
+		// The id saved by those who had picked OpenTopoMap, before it was dropped.
+		assertEquals(MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF,
+				MapStyleRegistry.getStyle("opentopomap"));
+		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
+			assertFalse(style.getStyleUrl().contains("opentopomap"));
+		}
+	}
+
+	@Test
+	public void styleRegistryOffersSlopesOverLibertyLast() {
+		MapStyleDefinition slopes = MapStyleRegistry.OPEN_FREE_MAP_SLOPES;
+		assertEquals(slopes, MapStyleRegistry.getStyle("openfreemap-slopes"));
+		assertEquals("openfreemap-slopes", slopes.getId());
+		assertEquals(MapStyleRegistry.OPEN_FREE_MAP_LIBERTY.getStyleUrl(), slopes.getStyleUrl());
+		List<MapStyleDefinition> styles = MapStyleRegistry.getAvailableStyles();
+		assertEquals(slopes, styles.get(styles.size() - 1));
+	}
+
+	@Test
+	public void styleRegistryShadesTheReliefOverEveryStyle() {
+		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
+			assertTrue(style.getId(), style.hasTerrainShading());
+			assertEquals(style.getId(), "waterway_tunnel", style.getShadingBelowLayerId());
+		}
+	}
+
+	@Test
+	public void styleRegistryColoursTheGroundOfColorReliefAndSlopes() {
 		MapStyleDefinition liberty = MapStyleRegistry.OPEN_FREE_MAP_LIBERTY;
-		assertTrue(liberty.hasTerrainShading());
-		assertEquals("waterway_tunnel", liberty.getShadingBelowLayerId());
-		assertFalse(MapStyleRegistry.OPEN_TOPO_MAP.hasTerrainShading());
-		assertNull(MapStyleRegistry.OPEN_TOPO_MAP.getShadingBelowLayerId());
+		assertEquals(MapStyleDefinition.Ground.BASE_MAP, liberty.getGround());
+		assertNull(liberty.getGroundBelowLayerId());
+		// Over Liberty's parks, towns, woods and grass, under its glaciers and the rest.
+		MapStyleDefinition colorRelief = MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF;
+		assertEquals(MapStyleDefinition.Ground.COLOR_RELIEF, colorRelief.getGround());
+		assertEquals("landcover_ice", colorRelief.getGroundBelowLayerId());
+		MapStyleDefinition slopes = MapStyleRegistry.OPEN_FREE_MAP_SLOPES;
+		assertEquals(MapStyleDefinition.Ground.SLOPES, slopes.getGround());
+		assertEquals("landcover_ice", slopes.getGroundBelowLayerId());
 	}
 
 	@Test
@@ -252,9 +294,53 @@ public class MapContractTest {
 		assertEquals(plain, new MapStyleDefinition("id", "Name", "https://example.org", null));
 	}
 
+	@Test
+	public void styleDefinitionsDifferByTheirGround() {
+		MapStyleDefinition shaded =
+				new MapStyleDefinition("id", "Name", "https://example.org", "water");
+		MapStyleDefinition slopes = new MapStyleDefinition("id", "Name", "https://example.org",
+				"water", MapStyleDefinition.Ground.SLOPES, "ice");
+		MapStyleDefinition colorRelief = new MapStyleDefinition("id", "Name",
+				"https://example.org", "water", MapStyleDefinition.Ground.COLOR_RELIEF, "ice");
+		assertFalse(shaded.equals(slopes));
+		assertFalse(slopes.equals(colorRelief));
+		assertFalse(slopes.equals(new MapStyleDefinition("id", "Name", "https://example.org",
+				"water", MapStyleDefinition.Ground.SLOPES, "grass")));
+		MapStyleDefinition sameSlopes = new MapStyleDefinition("id", "Name",
+				"https://example.org", "water", MapStyleDefinition.Ground.SLOPES, "ice");
+		assertEquals(slopes, sameSlopes);
+		assertEquals(slopes.hashCode(), sameSlopes.hashCode());
+		assertEquals(shaded, new MapStyleDefinition("id", "Name", "https://example.org", "water",
+				MapStyleDefinition.Ground.BASE_MAP, null));
+		assertEquals(MapStyleDefinition.Ground.BASE_MAP, shaded.getGround());
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void styleDefinitionRejectsAColouredGroundWithoutItsLayer() {
+		new MapStyleDefinition("id", "Name", "https://example.org", "water",
+				MapStyleDefinition.Ground.COLOR_RELIEF, null);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void styleDefinitionRejectsALayerForItsOwnGround() {
+		new MapStyleDefinition("id", "Name", "https://example.org", "water",
+				MapStyleDefinition.Ground.BASE_MAP, "ice");
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void styleDefinitionRejectsNoGround() {
+		new MapStyleDefinition("id", "Name", "https://example.org", "water", null, null);
+	}
+
 	@Test(expected = IllegalArgumentException.class)
 	public void styleDefinitionRejectsAnEmptyShadingLayer() {
 		new MapStyleDefinition("id", "Name", "https://example.org", " ");
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void styleDefinitionRejectsAnEmptyGroundLayer() {
+		new MapStyleDefinition("id", "Name", "https://example.org", "water",
+				MapStyleDefinition.Ground.SLOPES, " ");
 	}
 
 	@Test

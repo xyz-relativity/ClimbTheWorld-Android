@@ -1,10 +1,14 @@
 package com.climbtheworld.app.map.widget;
 
+import static org.maplibre.android.style.layers.PropertyFactory.backgroundColor;
+import static org.maplibre.android.style.layers.PropertyFactory.colorReliefColor;
 import static org.maplibre.android.style.layers.PropertyFactory.fillColor;
 import static org.maplibre.android.style.layers.PropertyFactory.fillOpacity;
 import static org.maplibre.android.style.layers.PropertyFactory.hillshadeAccentColor;
 import static org.maplibre.android.style.layers.PropertyFactory.hillshadeExaggeration;
 import static org.maplibre.android.style.layers.PropertyFactory.hillshadeHighlightColor;
+import static org.maplibre.android.style.layers.PropertyFactory.hillshadeIlluminationAltitude;
+import static org.maplibre.android.style.layers.PropertyFactory.hillshadeIlluminationAnchor;
 import static org.maplibre.android.style.layers.PropertyFactory.hillshadeMethod;
 import static org.maplibre.android.style.layers.PropertyFactory.hillshadeShadowColor;
 import static org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap;
@@ -59,8 +63,11 @@ import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCameraState;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.model.MapZoomLevels;
+import com.climbtheworld.app.map.style.ColorReliefShading;
 import com.climbtheworld.app.map.style.MapStyleDefinition;
 import com.climbtheworld.app.map.style.MapStyleRegistry;
+import com.climbtheworld.app.map.style.ReliefLook;
+import com.climbtheworld.app.map.style.SlopeShading;
 import com.climbtheworld.app.map.style.TerrainShading;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
@@ -104,6 +111,8 @@ import org.maplibre.android.maps.MapView;
 import org.maplibre.android.maps.Style;
 import org.maplibre.android.offline.OfflineManager;
 import org.maplibre.android.style.expressions.Expression;
+import org.maplibre.android.style.layers.BackgroundLayer;
+import org.maplibre.android.style.layers.ColorReliefLayer;
 import org.maplibre.android.style.layers.FillLayer;
 import org.maplibre.android.style.layers.HillshadeLayer;
 import org.maplibre.android.style.layers.Layer;
@@ -211,6 +220,11 @@ public class MapLibreMapWidget {
 	private static final String CLUSTER_FILTERED_IMAGE_ID = "ctw-cluster-filtered-image";
 	private static final String TERRAIN_SOURCE_ID = "ctw-terrain-source";
 	private static final String SHADING_LAYER_ID = "ctw-shading-layer";
+	// Under the slope colours or the colour relief, see MapStyleDefinition.Ground.
+	private static final String GROUND_LAYER_ID = "ctw-ground-layer";
+	// One for each band of slopes, followed by its index in SlopeShading.BANDS.
+	private static final String SLOPE_LAYER_ID = "ctw-slope-layer";
+	private static final String COLOR_RELIEF_LAYER_ID = "ctw-color-relief-layer";
 	private static final String CLUSTER_COUNT_PROPERTY = "point_count";
 	private static final float CLUSTER_TEXT_SIZE_SP = 14f;
 	private static final String ICON_PROPERTY = "icon";
@@ -728,8 +742,21 @@ public class MapLibreMapWidget {
 			renderedObserverLocation = null;
 			renderedObserverHeadingDegrees = Double.NaN;
 			renderedObserverAccuracyImage = null;
+			switch (style.getGround()) {
+				case SLOPES:
+					addSlopeColours(loadedStyle, style.getGroundBelowLayerId(),
+							style.getShadingBelowLayerId());
+					break;
+				case COLOR_RELIEF:
+					addColorRelief(loadedStyle, style.getGroundBelowLayerId(),
+							style.getShadingBelowLayerId());
+					break;
+				default:
+					break;
+			}
 			if (style.hasTerrainShading()) {
-				addTerrainShading(loadedStyle, style.getShadingBelowLayerId());
+				addTerrainShading(loadedStyle, style.getShadingBelowLayerId(),
+						style.getGround().getRelief());
 			}
 			initializeOverlayLayers(loadedStyle);
 			applyCamera(session.camera != null ? session.camera
@@ -746,37 +773,124 @@ public class MapLibreMapWidget {
 	 * Shades the relief into the base map, see {@link TerrainShading}: under the given layer of
 	 * the base map, so that what is drawn from it on stays clear. Should the base map no longer
 	 * have that layer, under its first labels.
+	 *
+	 * @param relief how to shade it over the ground of the style
 	 */
-	private static void addTerrainShading(Style style, String belowLayerId) {
+	private static void addTerrainShading(Style style, String belowLayerId, ReliefLook relief) {
 		addTerrainSource(style);
 		HillshadeLayer shading = new HillshadeLayer(SHADING_LAYER_ID, TERRAIN_SOURCE_ID)
 				.withProperties(
 						// As Mapterhorn advises for its tiles, the finest of which are very
 						// detailed.
 						hillshadeMethod(Property.HILLSHADE_METHOD_IGOR),
+						hillshadeIlluminationAnchor(relief.litFromTheMap
+								? Property.HILLSHADE_ILLUMINATION_ANCHOR_MAP
+								: Property.HILLSHADE_ILLUMINATION_ANCHOR_VIEWPORT),
 						hillshadeExaggeration(Expression.interpolate(Expression.linear(),
 								Expression.zoom(),
 								Expression.stop(TerrainShading.WORLD_ZOOM,
-										TerrainShading.WORLD_EXAGGERATION),
+										relief.worldExaggeration),
 								Expression.stop(TerrainShading.REGION_ZOOM,
-										TerrainShading.EXAGGERATION))),
-						hillshadeShadowColor(new String[]{TerrainShading.SHADOW_COLOR}),
-						hillshadeHighlightColor(new String[]{TerrainShading.HIGHLIGHT_COLOR}),
-						hillshadeAccentColor(TerrainShading.ACCENT_COLOR));
+										relief.regionExaggeration))),
+						hillshadeShadowColor(new String[]{relief.shadowColor}),
+						hillshadeHighlightColor(new String[]{relief.highlightColor}),
+						hillshadeAccentColor(relief.accentColor));
+		addLayerBelow(style, shading, belowLayerId);
+	}
 
-		String below = style.getLayer(belowLayerId) != null ? belowLayerId : null;
+	/**
+	 * Colours the ground of the base map by slope, see {@link SlopeShading}: a ground of the
+	 * colour of the cliffs, which covers the layers of the base map under it, and over it a layer
+	 * for each band of slopes, the flatter over the steeper. All go under the first of the given
+	 * layers of the base map it has, or else under its first labels.
+	 */
+	private static void addSlopeColours(Style style, String... belowLayerIds) {
+		addTerrainSource(style);
+		BackgroundLayer ground = new BackgroundLayer(GROUND_LAYER_ID)
+				.withProperties(backgroundColor(SlopeShading.GROUND_COLOR));
+		addLayerBelow(style, ground, belowLayerIds);
+		// Each goes over the ones added before it, so the steepest first.
+		List<SlopeShading.Band> bands = SlopeShading.BANDS;
+		for (int i = bands.size() - 1; i >= 0; i--) {
+			SlopeShading.Band band = bands.get(i);
+			// Lit from straight above, it shades the ground by its slope alone, whichever way it
+			// faces.
+			HillshadeLayer layer = new HillshadeLayer(SLOPE_LAYER_ID + "-" + i, TERRAIN_SOURCE_ID)
+					.withProperties(
+							hillshadeMethod(Property.HILLSHADE_METHOD_BASIC),
+							hillshadeIlluminationAltitude(
+									new Float[]{SlopeShading.LIGHT_ALTITUDE_DEGREES}),
+							hillshadeExaggeration(slopeExaggeration(band)),
+							hillshadeHighlightColor(new String[]{band.color}),
+							hillshadeShadowColor(new String[]{SlopeShading.CLEAR}));
+			addLayerBelow(style, layer, belowLayerIds);
+		}
+	}
+
+	/**
+	 * Tints the ground of the base map by elevation, see {@link ColorReliefShading}: a ground,
+	 * seen where the tints fade out, which covers the layers of the base map under it, and over it
+	 * the tints. Both go under the first of the given layers of the base map it has, or else
+	 * under its first labels.
+	 */
+	private static void addColorRelief(Style style, String... belowLayerIds) {
+		addTerrainSource(style);
+		BackgroundLayer ground = new BackgroundLayer(GROUND_LAYER_ID)
+				.withProperties(backgroundColor(ColorReliefShading.GROUND_COLOR));
+		List<ColorReliefShading.Tint> tints = ColorReliefShading.TINTS;
+		Expression.Stop[] stops = new Expression.Stop[tints.size()];
+		for (int i = 0; i < stops.length; i++) {
+			stops[i] = Expression.stop(tints.get(i).elevationMeters, tints.get(i).color);
+		}
+		// ["elevation"], which the Android API has no shorthand for.
+		Expression elevation = new Expression("elevation");
+		ColorReliefLayer colorRelief = new ColorReliefLayer(COLOR_RELIEF_LAYER_ID,
+				TERRAIN_SOURCE_ID).withProperties(colorReliefColor(
+						Expression.interpolate(Expression.linear(), elevation, stops)));
+		addLayerBelow(style, ground, belowLayerIds);
+		addLayerBelow(style, colorRelief, belowLayerIds);
+	}
+
+	/**
+	 * @return the exaggeration of the layer of a band of slopes, by the zoom of the terrain tiles
+	 * it shades, see {@link SlopeShading.Band#exaggeration}
+	 */
+	private static Expression slopeExaggeration(SlopeShading.Band band) {
+		Expression.Stop[] steps =
+				new Expression.Stop[SlopeShading.UNBOOSTED_ZOOM - SlopeShading.HELD_BELOW_ZOOM];
+		for (int i = 0; i < steps.length; i++) {
+			int tileZoom = SlopeShading.HELD_BELOW_ZOOM + 1 + i;
+			steps[i] = Expression.stop(SlopeShading.firstMapZoom(tileZoom),
+					band.exaggeration(tileZoom));
+		}
+		return Expression.step(Expression.zoom(),
+				Expression.literal(band.exaggeration(SlopeShading.HELD_BELOW_ZOOM)), steps);
+	}
+
+	/**
+	 * Adds a layer under the first of the given layers the style has, or else under its first
+	 * labels, or else over all of it.
+	 */
+	private static void addLayerBelow(Style style, Layer layer, String... belowLayerIds) {
+		String below = null;
+		for (String id : belowLayerIds) {
+			if (id != null && style.getLayer(id) != null) {
+				below = id;
+				break;
+			}
+		}
 		if (below == null) {
-			for (Layer layer : style.getLayers()) {
-				if (layer instanceof SymbolLayer) {
-					below = layer.getId();
+			for (Layer existing : style.getLayers()) {
+				if (existing instanceof SymbolLayer) {
+					below = existing.getId();
 					break;
 				}
 			}
 		}
 		if (below != null) {
-			style.addLayerBelow(shading, below);
+			style.addLayerBelow(layer, below);
 		} else {
-			style.addLayer(shading);
+			style.addLayer(layer);
 		}
 	}
 
