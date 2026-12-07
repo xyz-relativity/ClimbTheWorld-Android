@@ -21,7 +21,9 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -83,18 +85,50 @@ public class RouteWayTest {
 	}
 
 	@Test
-	public void topTakesTheGradeOfTheRoute() throws JSONException {
+	public void topIsTheAnchorAndLeavesTheGradeToTheRoute() throws JSONException {
 		OsmNode bottom = bottom();
 		RouteWay route = RouteWay.fromWay(way(routeWayTags(), bottom, top()), nodes);
 		int levelId = GeoNode.getLevelId(bottom.getTags(), ClimbingTags.KEY_GRADE_TAG);
 		assertTrue(levelId >= 0);
 
 		assertTrue(route.top.isRouteTop());
-		assertEquals(levelId, route.top.getLevelId(ClimbingTags.KEY_GRADE_TAG));
-		assertEquals("Only the grade", "", route.top.getName());
+		assertTrue("No grade", route.top.getLevelId(ClimbingTags.KEY_GRADE_TAG) < 0);
+		assertEquals("", route.top.getName());
 		assertFalse(route.top.getTags().has("climbing:bolts"));
 		assertEquals(Globals.gradeToColorState(levelId).getDefaultColor(), route.color);
-		assertSame("A tap shows the route", route.bottom, route.top.route);
+		assertEquals(1, route.top.routes.size());
+		assertSame("A tap shows the route", route.bottom, route.top.routes.get(0));
+	}
+
+	@Test
+	public void routesEndingAtTheSameNodeShareTheirTop() throws JSONException {
+		OsmNode top = top();
+		RouteWay first = RouteWay.fromWay(way(routeWayTags(), bottom(), top), nodes);
+		RouteWay second = RouteWay.fromWay(way(routeWayTags(), node(3, 46.226, -73.7403,
+				new JSONObject().put("climbing", "route_bottom").put("sport", "climbing")
+						.put("name", "Neighbour").put("climbing:grade:uiaa", "7")), top), nodes);
+		RouteWay elsewhere = RouteWay.fromWay(way(routeWayTags(), bottom(),
+				node(4, 46.2261, -73.7404, new JSONObject())), nodes);
+
+		Map<Long, RouteWay.Top> tops = RouteWay.Top.byNode(
+				Arrays.asList(first.top, elsewhere.top, second.top));
+		assertEquals(Arrays.asList(top.osmID, 4L), new ArrayList<>(tops.keySet()));
+		RouteWay.Top shared = tops.get(top.osmID);
+		assertEquals(top.osmID, shared.getID());
+		assertTrue(shared.isRouteTop());
+		assertEquals(Arrays.asList(first.bottom, second.bottom), shared.routes);
+		assertSame(first.bottom, shared.routes.get(0));
+		assertSame(second.bottom, shared.routes.get(1));
+		assertSame("A top of one route stays as it is", elsewhere.top, tops.get(4L));
+		assertEquals(Arrays.asList(first.bottom, second.bottom),
+				RouteStandIn.routesOf(shared));
+		assertEquals(Collections.singletonList(first.bottom),
+				RouteStandIn.routesOf(first.bottom));
+
+		// A route counts once, as one loaded again, or two ways from the same bottom.
+		assertSame(shared, shared.with(first.top));
+		assertSame(first.top, first.top.with(RouteWay.fromWay(
+				way(routeWayTags(), bottom(), top), nodes).top));
 	}
 
 	@Test
@@ -103,9 +137,11 @@ public class RouteWayTest {
 				.put("climbing", "route_bottom").put("sport", "climbing").put("name", "Route"));
 		RouteWay route = RouteWay.fromWay(
 				way(routeWayTags().put("climbing:grade:uiaa", "7"), bottom, top()), nodes);
-		int levelId = route.top.getLevelId(ClimbingTags.KEY_GRADE_TAG);
+		int levelId = GeoNode.getLevelId(new JSONObject().put("climbing:grade:uiaa", "7"),
+				ClimbingTags.KEY_GRADE_TAG);
 		assertTrue(levelId >= 0);
 		assertEquals(Globals.gradeToColorState(levelId).getDefaultColor(), route.color);
+		assertTrue(route.top.getLevelId(ClimbingTags.KEY_GRADE_TAG) < 0);
 	}
 
 	@Test

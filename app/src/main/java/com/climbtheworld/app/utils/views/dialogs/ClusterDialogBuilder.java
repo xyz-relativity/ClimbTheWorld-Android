@@ -2,6 +2,7 @@ package com.climbtheworld.app.utils.views.dialogs;
 
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -17,6 +18,7 @@ import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.map.DisplayableGeoNode;
 import com.climbtheworld.app.map.marker.MarkerUtils;
 import com.climbtheworld.app.map.marker.NodeDisplayFilters;
+import com.climbtheworld.app.map.marker.PoiMarkerDrawable;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.climbing.ClimbingParent;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
@@ -65,24 +67,66 @@ public class ClusterDialogBuilder {
 			@Override
 			protected void thenDoUiRelatedWork(List<ClusterEntry> entries) {
 				DialogBuilder.dismissLoadingDialogue();
-				showDialog(parent, pois.size(), entries, onZoomIn);
+				// As on the map, with the filter badge while the cluster holds only what matches
+				// the display filters.
+				showDialog(parent, parent.getResources().getString(
+								R.string.points_of_interest_value, pois.size()),
+						MarkerUtils.getClusterIcon(parent,
+								DisplayableGeoNode.CLUSTER_DEFAULT_COLOR,
+								DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE,
+								NodeDisplayFilters.hasFilters(Configs.instance(parent))),
+						entries, onZoomIn);
 			}
 		});
 	}
 
-	private static void showDialog(AppCompatActivity parent, int poiCount,
+	/**
+	 * Lists the routes ending at a top, see RouteWay.Top, for the user to open one of them: the
+	 * top says nothing of any one of them.
+	 *
+	 * @param top    the top, whose pin heads the list
+	 * @param routes its routes
+	 */
+	public static void showRouteTopDialog(AppCompatActivity parent, GeoNode top,
+	                                      List<GeoNode> routes) {
+		DialogBuilder.showLoadingDialogue(parent,
+				parent.getResources().getString(R.string.loading_message), null);
+		Constants.ASYNC_TASK_EXECUTOR.execute(new UiRelatedTask<List<ClusterEntry>>() {
+			@Override
+			protected List<ClusterEntry> doWork() {
+				return loadRouteEntries(parent, routes);
+			}
+
+			@Override
+			protected void thenDoUiRelatedWork(List<ClusterEntry> entries) {
+				DialogBuilder.dismissLoadingDialogue();
+				showDialog(parent, parent.getResources().getQuantityString(
+								R.plurals.route_top_routes, routes.size(), routes.size()),
+						new PoiMarkerDrawable(parent, new DisplayableGeoNode(top),
+								PoiMarkerDrawable.PinShape.slim).getDrawable(),
+						entries, null);
+			}
+		});
+	}
+
+	/**
+	 * @param onZoomIn null for a list with nothing to zoom into
+	 */
+	private static void showDialog(AppCompatActivity parent, String title, Drawable icon,
 	                               List<ClusterEntry> entries, Runnable onZoomIn) {
 		AlertDialog alertDialog = DialogBuilder.getNewDialog(parent, true);
 		alertDialog.setCancelable(true);
 		alertDialog.setCanceledOnTouchOutside(true);
-		alertDialog.setView(buildClusterDialog(parent, alertDialog.getListView(), poiCount,
+		alertDialog.setView(buildClusterDialog(parent, alertDialog.getListView(), title, icon,
 				entries));
 		DialogueUtils.addOkButton(parent, alertDialog);
-		alertDialog.setButton(DialogInterface.BUTTON_NEUTRAL,
-				parent.getResources().getString(R.string.zoom_in), (dialog, which) -> {
-					dialog.dismiss();
-					onZoomIn.run();
-				});
+		if (onZoomIn != null) {
+			alertDialog.setButton(DialogInterface.BUTTON_NEUTRAL,
+					parent.getResources().getString(R.string.zoom_in), (dialog, which) -> {
+						dialog.dismiss();
+						onZoomIn.run();
+					});
+		}
 		alertDialog.create();
 		// The filter field takes the focus, but the list is what the user came for.
 		alertDialog.getWindow().setSoftInputMode(
@@ -91,19 +135,15 @@ public class ClusterDialogBuilder {
 	}
 
 	private static View buildClusterDialog(AppCompatActivity parent, ViewGroup container,
-	                                       int poiCount, List<ClusterEntry> entries) {
+	                                       String title, Drawable icon,
+	                                       List<ClusterEntry> entries) {
 		View result = parent.getLayoutInflater()
 				.inflate(R.layout.fragment_dialog_cluster, container, false);
 
-		((TextView) result.findViewById(R.id.textTitle)).setText(
-				parent.getResources().getString(R.string.points_of_interest_value, poiCount));
-		// As on the map, with the filter badge while the cluster holds only what matches the
-		// display filters.
-		((ImageView) result.findViewById(R.id.imageIcon)).setImageDrawable(
-				MarkerUtils.getClusterIcon(parent, DisplayableGeoNode.CLUSTER_DEFAULT_COLOR,
-						DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE,
-						NodeDisplayFilters.hasFilters(Configs.instance(parent))));
-		// A cluster has no OSM element to share, edit or navigate to.
+		((TextView) result.findViewById(R.id.textTitle)).setText(title);
+		((ImageView) result.findViewById(R.id.imageIcon)).setImageDrawable(icon);
+		// Neither a cluster nor the top of several routes is an OSM element to share, edit or
+		// navigate to.
 		result.findViewById(R.id.menu).setVisibility(View.GONE);
 
 		// The dialog closes with the other dialogs.
@@ -157,6 +197,20 @@ public class ClusterDialogBuilder {
 		// From the outermost relations down to the single POIs.
 		Collections.sort(result, Comparator.comparingInt(ClusterEntry::getRank)
 				.thenComparing(ClusterEntry::getName, String.CASE_INSENSITIVE_ORDER));
+		return result;
+	}
+
+	// The routes themselves, by name, and not the crags and areas they are in, as a cluster's.
+	private static List<ClusterEntry> loadRouteEntries(AppCompatActivity parent,
+	                                                   List<GeoNode> routes) {
+		ClimbingRouteCounter routeCounter = ClimbingRouteCounter.forDatabase(parent);
+		List<ClusterEntry> result = new ArrayList<>();
+		for (GeoNode route : routes) {
+			result.add(new ClusterEntry(route, null, null, ClimbingParent.labelOf(parent, route),
+					routeCounter.isFilteredOut(route)));
+		}
+		Collections.sort(result, Comparator.comparing(ClusterEntry::getName,
+				String.CASE_INSENSITIVE_ORDER));
 		return result;
 	}
 

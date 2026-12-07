@@ -160,6 +160,10 @@
     <string name="route">Route</string>
     <string name="route_description">The path of a particular climb, or a predefined set of moves.</string>
     <string name="route_top_note">This is the top of a route. Its grade and other details go on the route\'s start.</string>
+    <plurals name="route_top_routes">
+        <item quantity="one">%d route ends here</item>
+        <item quantity="other">%d routes end here</item>
+    </plurals>
     <string name="crag">Crag</string>
     <string name="crag_description">A small area with climbing routes, often just a small cliff face or a few boulders.</string>
     <string name="area">Area</string>

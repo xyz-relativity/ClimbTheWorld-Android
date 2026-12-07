@@ -949,7 +949,13 @@ public class NodeDialogBuilder {
 
 	public static void showNodeInfoDialog(final AppCompatActivity parent, final GeoNode shown) {
 		// The top of a route, and the start of a route relation, leave the details to the route.
-		final GeoNode poi = RouteStandIn.routeOf(shown);
+		// The top of several routes lists them, for the user to pick one.
+		List<GeoNode> routes = RouteStandIn.routesOf(shown);
+		if (routes.size() > 1) {
+			ClusterDialogBuilder.showRouteTopDialog(parent, shown, routes);
+			return;
+		}
+		final GeoNode poi = routes.get(0);
 		// Ways (e.g. a gym mapped as a building) are shown through a GeoNode too; keep their real
 		// OSM type for the links, and don't offer the node editor for them.
 		String osmEntityType = poi.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE, "node");

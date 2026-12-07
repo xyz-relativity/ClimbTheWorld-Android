@@ -44,14 +44,16 @@ public class RouteRelationTest {
 		assertEquals(OsmEntity.EntityClimbingType.route, route.start.getNodeType());
 		assertFalse(route.start.isRouteTop());
 		assertEquals(nodes.get(10L).decimalLatitude, route.start.decimalLatitude, 0);
-		// The top is the route_top, in the grade of the route.
+		// The top is the route_top, the anchor, which leaves the grade to the route.
 		assertEquals(13L, route.top.getID());
 		assertTrue(route.top.isRouteTop());
-		assertEquals("5+", route.top.getTags().getString("climbing:grade:norwegian"));
+		assertFalse(route.top.getTags().has("climbing:grade:norwegian"));
 		assertEquals(RouteWay.gradeColor(relation.getTags()), route.color);
 		// Both leave the details to the relation, at the start.
-		assertSame(route.route, route.start.route);
-		assertSame(route.route, route.top.route);
+		assertEquals(1, route.start.routes.size());
+		assertSame(route.route, route.start.routes.get(0));
+		assertEquals(1, route.top.routes.size());
+		assertSame(route.route, route.top.routes.get(0));
 		assertEquals("relation", route.route.jsonNodeInfo.getString("type"));
 		assertEquals(21237508L, route.route.osmID);
 		assertEquals(OsmEntity.EntityClimbingType.route, route.route.getNodeType());

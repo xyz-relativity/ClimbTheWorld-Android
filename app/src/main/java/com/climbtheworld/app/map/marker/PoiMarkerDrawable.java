@@ -186,7 +186,8 @@ public class PoiMarkerDrawable extends Drawable {
 	private final static int STYLE_TOP_OFFSET = Globals.convertDpToPixel(57).intValue();
 	private final static float STYLE_ICON_SIZE = Globals.convertDpToPixel(10).floatValue();
 
-	// ic_poi_route and ic_poi_route_top geometry; their viewport is in dp.
+	// ic_poi_route geometry; its viewport is in dp. Nothing is drawn over the pin of a route top,
+	// ic_poi_route_top.
 	private final static float SLIM_HEAD_CENTER_Y = Globals.convertDpToPixel(12).floatValue();
 	private final static float SLIM_GRADE_MAX_WIDTH = Globals.convertDpToPixel(19).floatValue();
 	private final static float SLIM_NAME_TOP = Globals.convertDpToPixel(25).floatValue();
@@ -245,7 +246,9 @@ public class PoiMarkerDrawable extends Drawable {
 		this.slim = shape == PinShape.slim
 				&& (nodeType == OsmEntity.EntityClimbingType.route || nodeType == OsmEntity.EntityClimbingType.others);
 		this.routeTop = slim && poi.getGeoNode().isRouteTop();
-		// The route top marker leaves the length to the route bottom pin, as it does the name.
+		// The route top marker is the anchor of all the routes ending there, its two bolts and
+		// ring drawn on the pin itself, see ic_poi_route_top: it leaves the grade, the name and
+		// the length to the route bottom pins.
 		this.lengthLabel = slim && !routeTop ? RouteLength.label(
 				poi.getGeoNode().getKey(ClimbingTags.KEY_LENGTH), Locale.getDefault()) : null;
 		this.lengthMargin = lengthLabel != null ? LENGTH_MARGIN : 0;
@@ -746,7 +749,9 @@ public class PoiMarkerDrawable extends Drawable {
 	// The tinted pin and the size it gives the drawable.
 	private void prepareBackgroundIcon(AppCompatActivity parent, DisplayableGeoNode poi) {
 		this.color = ColorStateList.valueOf(DisplayableGeoNode.POI_DEFAULT_COLOR).withAlpha(255);
-		if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.route) {
+		if (routeTop) {
+			color = ColorStateList.valueOf(DisplayableGeoNode.ROUTE_TOP_COLOR).withAlpha(255);
+		} else if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.route) {
 			color = Globals.gradeToColorState(poi.geoNode.getLevelId(ClimbingTags.KEY_GRADE_TAG));
 		} else if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.area
 				|| poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.crag) {
@@ -871,6 +876,9 @@ public class PoiMarkerDrawable extends Drawable {
 	}
 
 	private String getGradeString() {
+		if (routeTop) {
+			return "";
+		}
 		if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.others) {
 			return MarkerUtils.UNKNOWN_TYPE;
 		} else if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.route) {

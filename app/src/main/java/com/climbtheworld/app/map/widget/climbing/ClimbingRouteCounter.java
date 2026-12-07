@@ -560,8 +560,8 @@ public final class ClimbingRouteCounter {
 	 * Whether the display filters leave the pin out, so the lists and dialogs fade it out as
 	 * the map does the pins they leave out: a crag's or area's pin counting only the matching
 	 * routes (see pin) when none matches, as ClimbingGeometryBuilder.GeometrySpec.isFilteredOut;
-	 * any other, a route's included, when it does not match itself, as the map's pins. Never
-	 * while no filter is on.
+	 * any other, a route's included, when it does not match itself, as the map's pins; the top
+	 * of routes, when none of them matches. Never while no filter is on.
 	 *
 	 * @param routeFilter the routes the display filters show, see
 	 *                    NodeDisplayFilters.routeFilter; null while none is on
@@ -574,7 +574,12 @@ public final class ClimbingRouteCounter {
 			// The pin shows the count of the matching routes, see pin.
 			return "0".equals(pin.getKey(ClimbingTags.KEY_ROUTES));
 		}
-		return !routeFilter.test(RouteStandIn.routeOf(pin));
+		for (GeoNode route : RouteStandIn.routesOf(pin)) {
+			if (routeFilter.test(route)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public RouteSummary summarize(OsmNode node) {

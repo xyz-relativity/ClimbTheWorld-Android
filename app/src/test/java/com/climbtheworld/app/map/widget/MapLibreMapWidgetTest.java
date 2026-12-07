@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -356,6 +357,53 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
+	public void routesEndingAtTheSameNodeShareTheTopPin() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode left = node(nodes, 11L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom")
+				.put("name", "Left"));
+		OsmNode right = node(nodes, 13L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_bottom")
+				.put("name", "Right"));
+		OsmNode top = node(nodes, 12L, new JSONObject()
+				.put("sport", "climbing")
+				.put("climbing", "route_top"));
+		RouteWay leftRoute = RouteWay.fromWay(routeWay(left, top), nodes);
+		RouteWay rightRoute = RouteWay.fromWay(routeWay(right, top), nodes);
+		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
+		pois.put(top.osmID, DataManager.toDisplayableNode(top));
+
+		MapLibreMapWidget.addRouteTop(pois, leftRoute);
+		MapLibreMapWidget.addRouteTop(pois, rightRoute);
+		assertEquals(1, pois.size());
+		RouteWay.Top shared = (RouteWay.Top) pois.get(top.osmID).geoNode;
+		assertEquals(2, shared.routes.size());
+		assertSame(leftRoute.bottom, shared.routes.get(0));
+		assertSame(rightRoute.bottom, shared.routes.get(1));
+		// It draws as the top of one route does: the anchor, whatever the routes.
+		assertEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(leftRoute.top)),
+				MapLibreMapWidget.poiIconKey(pois.get(top.osmID)));
+
+		// It shows with the first of its routes to show.
+		List<ClimbingGeometryBuilder.GeometrySpec> lines = new ArrayList<>();
+		float zoom = 17;
+		for (RouteWay route : Arrays.asList(leftRoute, rightRoute)) {
+			lines.add(new ClimbingGeometryBuilder.GeometrySpec("route|way|" + zoom, route.path,
+					false, 0, route.color, zoom, 0, null, null, 0, false,
+					Collections.emptyList(), Collections.emptySortedMap(), 0,
+					routeWay(route == leftRoute ? left : right, top), route));
+			zoom -= 1.5f;
+		}
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(Collections.emptyList(), null,
+				lines, Collections.emptyMap());
+		assertEquals(17, minZooms.get(left.osmID), 0);
+		assertEquals(15.5f, minZooms.get(right.osmID), 0);
+		assertEquals(15.5f, minZooms.get(top.osmID), 0);
+	}
+
+	@Test
 	public void bottomOfTheNextPitchKeepsItsPin() throws Exception {
 		Map<Long, OsmNode> nodes = new HashMap<>();
 		OsmNode bottom = node(nodes, 11L, new JSONObject()
@@ -456,6 +504,77 @@ public class MapLibreMapWidgetTest {
 				new HashSet<>(Arrays.asList("kept", "never registered")), removed::add);
 		assertEquals(Collections.singleton("kept"), registered);
 		assertEquals(new HashSet<>(Arrays.asList("gone", "gone too")), new HashSet<>(removed));
+	}
+
+	@Test
+	public void aViewZoomedInWellPastItsLoadIsLoadedAgain() {
+		assertFalse(MapLibreMapWidget.isZoomedInPastLoad(7, 7));
+		assertFalse(MapLibreMapWidget.isZoomedInPastLoad(7, 8.9));
+		assertTrue(MapLibreMapWidget.isZoomedInPastLoad(7, 9));
+		assertTrue(MapLibreMapWidget.isZoomedInPastLoad(7, 14));
+		// Zoomed out, the view leaves the loaded area, which loads it again.
+		assertFalse(MapLibreMapWidget.isZoomedInPastLoad(12, 5));
+	}
+
+	@Test
+	public void imagesGoToTheStyleInBatchesOfLimitedSize() {
+		Map<String, Integer> images = new LinkedHashMap<>();
+		images.put("a", 40);
+		images.put("b", 40);
+		images.put("c", 40);
+		images.put("big", 500);
+		images.put("d", 10);
+		List<HashMap<String, Integer>> batches =
+				MapLibreMapWidget.imageBatches(images, Integer::longValue, 100);
+		// Two fit, the third does not; one bigger than a batch goes alone.
+		assertEquals(4, batches.size());
+		assertEquals(new HashSet<>(Arrays.asList("a", "b")), batches.get(0).keySet());
+		assertEquals(Collections.singleton("c"), batches.get(1).keySet());
+		assertEquals(Collections.singleton("big"), batches.get(2).keySet());
+		assertEquals(Collections.singleton("d"), batches.get(3).keySet());
+		Map<String, Integer> all = new HashMap<>();
+		for (HashMap<String, Integer> batch : batches) {
+			all.putAll(batch);
+		}
+		assertEquals(images, all);
+	}
+
+	@Test
+	public void noImagesMakeNoBatch() {
+		assertTrue(MapLibreMapWidget.imageBatches(
+				new HashMap<String, Integer>(), Integer::longValue, 100).isEmpty());
+	}
+
+	@Test
+	public void routeTopsShareOnePinImage() throws Exception {
+		DisplayableGeoNode top = new DisplayableGeoNode(nodeWithTags(new JSONObject()
+				.put("sport", "climbing").put("climbing", "route_top")));
+		DisplayableGeoNode otherTop = new DisplayableGeoNode(new GeoNode(new JSONObject()
+				.put("id", 2L).put("type", "node").put("lat", 46).put("lon", 25)
+				.put("tags", new JSONObject().put("sport", "climbing")
+						.put("climbing", "route_top").put("name", "Belay"))));
+		assertEquals(MapLibreMapWidget.poiIconKey(top), MapLibreMapWidget.poiIconKey(otherTop));
+		assertEquals(imageId(top), imageId(otherTop));
+		// A faded top is drawn apart.
+		otherTop.setGhost(true);
+		assertNotEquals(imageId(top), imageId(otherTop));
+	}
+
+	@Test
+	public void otherPinsKeepAnImageOfTheirOwn() throws Exception {
+		JSONObject tags = new JSONObject().put("sport", "climbing")
+				.put("climbing", "route_bottom").put("name", "Route");
+		DisplayableGeoNode route = new DisplayableGeoNode(nodeWithTags(tags));
+		DisplayableGeoNode sameLooking = new DisplayableGeoNode(new GeoNode(new JSONObject()
+				.put("id", 2L).put("type", "node").put("lat", 45).put("lon", 24)
+				.put("tags", tags)));
+		assertNotEquals(imageId(route), imageId(sameLooking));
+		assertNotEquals(imageId(route), imageId(new DisplayableGeoNode(nodeWithTags(
+				new JSONObject().put("sport", "climbing").put("climbing", "route_top")))));
+	}
+
+	private static String imageId(DisplayableGeoNode poi) {
+		return MapLibreMapWidget.poiImageId(poi, MapLibreMapWidget.poiIconKey(poi));
 	}
 
 	@Test

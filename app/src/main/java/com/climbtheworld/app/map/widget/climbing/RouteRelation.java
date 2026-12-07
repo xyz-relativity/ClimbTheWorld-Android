@@ -25,9 +25,9 @@ import java.util.Set;
 /**
  * A route mapped as a relation (climbing=route), usually of its pitches as climbing=route ways
  * from a route_bottom to a route_top node, with the details of the route on the relation. The
- * map and the AR view show it as a route pin at its start and a pin at its top, both in the
- * colour of its grade. Its pitches show as routes mapped as a way, each in the colour of its own
- * grade, along with the route rather than on their own, and without a top of their own.
+ * map and the AR view show it as a route pin at its start, in the colour of its grade, and the
+ * anchor pin at its top. Its pitches show as routes mapped as a way, each in the colour of its
+ * own grade, along with the route rather than on their own, and without a top of their own.
  */
 public final class RouteRelation {
 	/**
@@ -36,7 +36,7 @@ public final class RouteRelation {
 	 */
 	public static final class Start extends RouteStandIn {
 		Start(JSONObject jsonNodeInfo, GeoNode route) {
-			super(jsonNodeInfo, route);
+			super(jsonNodeInfo, Collections.singletonList(route));
 		}
 	}
 
@@ -87,7 +87,7 @@ public final class RouteRelation {
 			}
 		}
 		return new RouteRelation(route, new Start(startInfo, route),
-				RouteWay.toTop(ends[1], tags, route), RouteWay.gradeColor(tags),
+				RouteWay.toTop(ends[1], route), RouteWay.gradeColor(tags),
 				Collections.unmodifiableSet(pitchIds));
 	}
 
