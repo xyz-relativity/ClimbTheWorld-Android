@@ -52,6 +52,9 @@ public class PoiMarkerDrawable extends Drawable {
 	final DisplayableGeoNode poi;
 	private final boolean slim;
 	private final boolean routeTop;
+	// Whether the route top is the anchor between two pitches of a route, which has a pin of
+	// its own under the same head, without the bolts, see RouteWay.Top.isPitchAnchor.
+	private final boolean pitchAnchor;
 	// The grades of the routes a route top is the anchor of, one slice of its head for each,
 	// see RouteWay.Top.sliceGrades; none for any other pin, and for a top whose routes are not
 	// known.
@@ -276,6 +279,7 @@ public class PoiMarkerDrawable extends Drawable {
 		// see ic_poi_route_top. It leaves the name and the length to the route bottom pins.
 		this.topGrades = routeTop ? RouteWay.Top.sliceGrades(poi.getGeoNode())
 				: Collections.emptyList();
+		this.pitchAnchor = routeTop && RouteWay.Top.isPitchAnchor(poi.getGeoNode());
 		this.lengthLabel = slim && !routeTop ? RouteLength.label(
 				poi.getGeoNode().getKey(ClimbingTags.KEY_LENGTH), Locale.getDefault()) : null;
 		this.lengthMargin = lengthLabel != null ? LENGTH_MARGIN : 0;
@@ -473,9 +477,15 @@ public class PoiMarkerDrawable extends Drawable {
 			canvas.drawPath(topLines, topPaint);
 		}
 		canvas.drawCircle(centerX, TOP_HEAD_CENTER_Y, TOP_HEAD_RADIUS, topPaint);
-		topPaint.setStyle(Paint.Style.FILL);
-		canvas.drawCircle(centerX - TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS, topPaint);
-		canvas.drawCircle(centerX + TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS, topPaint);
+		if (!pitchAnchor) {
+			// The bolts of a top, which its chains hang from; the anchor between pitches is on
+			// a stem.
+			topPaint.setStyle(Paint.Style.FILL);
+			canvas.drawCircle(centerX - TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS,
+					topPaint);
+			canvas.drawCircle(centerX + TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS,
+					topPaint);
+		}
 		canvas.restore();
 	}
 
@@ -876,8 +886,15 @@ public class PoiMarkerDrawable extends Drawable {
 	private Drawable getBackgroundIcon(AppCompatActivity parent, DisplayableGeoNode poi,
 	                                   float scale) {
 		return slim
-				? MarkerUtils.getSlimRouteIcon(parent, color, routeTop, scale)
+				? MarkerUtils.getSlimRouteIcon(parent, color, slimPin(), scale)
 				: MarkerUtils.getPoiIcon(parent, poi.geoNode, color, scale);
+	}
+
+	private MarkerUtils.SlimPin slimPin() {
+		if (pitchAnchor) {
+			return MarkerUtils.SlimPin.pitchAnchor;
+		}
+		return routeTop ? MarkerUtils.SlimPin.routeTop : MarkerUtils.SlimPin.route;
 	}
 
 	private void prepareNameText() {

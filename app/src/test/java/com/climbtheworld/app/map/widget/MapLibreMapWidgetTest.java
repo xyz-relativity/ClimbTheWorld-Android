@@ -459,6 +459,45 @@ public class MapLibreMapWidgetTest {
 		assertEquals(2, pois.size());
 		assertSame(route.start, pois.get(start.osmID).geoNode);
 		assertSame(route.top, pois.get(top.osmID).geoNode);
+
+		// The anchor between its pitches has the pin of the pitch starting from it.
+		List<ClimbingGeometryBuilder.GeometrySpec> lines = new ArrayList<>();
+		long[][] pitchNodes = {{11L, 12L}, {12L, 13L}};
+		for (int index = 0; index < pitchNodes.length; index++) {
+			OsmCollectionEntity way = new OsmCollectionEntity(new JSONObject()
+					.put("id", index + 1L)
+					.put("type", "way")
+					.put("nodes", new JSONArray().put(pitchNodes[index][0])
+							.put(pitchNodes[index][1]))
+					.put("tags", new JSONObject().put("sport", "climbing")
+							.put("climbing", "route")));
+			RouteWay pitch = RouteWay.fromWay(way, nodes);
+			lines.add(new ClimbingGeometryBuilder.GeometrySpec("route|way|" + index, pitch.path,
+					false, 0, pitch.color, 17 + index, 0, null, null, 0, false,
+					Collections.emptyList(), Collections.emptySortedMap(), 0, way, pitch));
+		}
+		Map<Long, RouteRelation> pitchRoutes = RouteRelation.byPitch(List.of(route));
+		MapLibreMapWidget.addPitchAnchors(pois, lines, pitchRoutes);
+		assertEquals(3, pois.size());
+		RouteWay.Top anchor = (RouteWay.Top) pois.get(12L).geoNode;
+		assertTrue(anchor.isRouteTop());
+		assertEquals(2L, anchor.routes.get(0).osmID);
+		assertEquals(2, ((RouteRelation.Pitch) anchor.routes.get(0)).number);
+		// It is drawn as an anchor on the way up, and not as the top of a route of its grade.
+		RouteWay.Top topOfTheSame = RouteWay.fromWay(routeWay(start, nodes.get(12L)), nodes).top;
+		assertEquals(anchor.sliceGrades(), topOfTheSame.sliceGrades());
+		assertNotEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(topOfTheSame)),
+				MapLibreMapWidget.poiIconKey(pois.get(12L)));
+		// The pins of the route were left as they are.
+		assertSame(route.start, pois.get(start.osmID).geoNode);
+		assertSame(route.top, pois.get(top.osmID).geoNode);
+
+		// The route shows whole, its anchor too, with the last of its pitches.
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(Collections.emptyList(), null,
+				lines, pitchRoutes);
+		assertEquals(18f, minZooms.get(start.osmID), 0);
+		assertEquals(18f, minZooms.get(12L), 0);
+		assertEquals(18f, minZooms.get(top.osmID), 0);
 	}
 
 	private static OsmNode node(Map<Long, OsmNode> nodes, long id, JSONObject tags)

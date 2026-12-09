@@ -29,6 +29,11 @@ public final class RouteWay {
 	 * The top of the routes ending at a node, as a POI: the anchor they share. Its pin tells how
 	 * many they are and of which grades, its head cut in one slice for each, see sliceGrades,
 	 * and leaves their names and the rest to the routes.
+	 * <p>
+	 * The anchor between two pitches of a route relation is one too, of the pitches starting
+	 * from it, see RouteRelation.anchors: what is climbed next from there, with a pin of its
+	 * own, see isPitchAnchor. An anchor routes end at and pitches start from is of them all, and
+	 * has the pin of a top.
 	 */
 	public static final class Top extends RouteStandIn {
 		// The grade of each of the routes, as its pins and its line show it: that of its bottom,
@@ -71,6 +76,24 @@ public final class RouteWay {
 		 */
 		public static List<Integer> sliceGrades(GeoNode poi) {
 			return poi instanceof Top ? ((Top) poi).sliceGrades() : Collections.emptyList();
+		}
+
+		/**
+		 * @return whether no route ends here, only pitches of route relations start: an anchor
+		 * on the way up, with the pin of one, and not the top of a route
+		 */
+		public boolean isPitchAnchor() {
+			for (GeoNode route : routes) {
+				if (!(route instanceof RouteRelation.Pitch)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/** @return whether the POI is the anchor between pitches, see isPitchAnchor */
+		public static boolean isPitchAnchor(GeoNode poi) {
+			return poi instanceof Top && ((Top) poi).isPitchAnchor();
 		}
 
 		/**
@@ -125,18 +148,25 @@ public final class RouteWay {
 	// Whether the bottom has a pin of its own, which the top goes with.
 	public final boolean bottomPinned;
 	public final Top top;
+	// The grade, as the pins of the route and its line show it: that of its bottom, or else of
+	// the way; under 0 for none known.
+	public final int grade;
 	// In the colour of the grade, as the pins of the route.
 	public final int color;
 	// The way, from the bottom to the top.
 	public final List<MapCoordinate> path;
+	// The way as stored, which holds the details of the route when its bottom has no pin.
+	final JSONObject wayInfo;
 
-	private RouteWay(GeoNode bottom, boolean bottomPinned, Top top, int color,
-	                 List<MapCoordinate> path) {
+	private RouteWay(GeoNode bottom, boolean bottomPinned, Top top, int grade, int color,
+	                 List<MapCoordinate> path, JSONObject wayInfo) {
 		this.bottom = bottom;
 		this.bottomPinned = bottomPinned;
 		this.top = top;
+		this.grade = grade;
 		this.color = color;
 		this.path = path;
+		this.wayInfo = wayInfo;
 	}
 
 	/**
@@ -171,10 +201,10 @@ public final class RouteWay {
 		for (OsmNode node : nodePath) {
 			path.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 		}
+		int grade = GeoNode.getLevelId(gradeTags, ClimbingTags.KEY_GRADE_TAG);
 		return new RouteWay(bottom, DataManager.hasPin(bottomNode),
-				toTop(nodePath.get(nodePath.size() - 1), bottom,
-						GeoNode.getLevelId(gradeTags, ClimbingTags.KEY_GRADE_TAG)),
-				gradeColor(gradeTags), Collections.unmodifiableList(path));
+				toTop(nodePath.get(nodePath.size() - 1), bottom, grade), grade,
+				gradeColor(gradeTags), Collections.unmodifiableList(path), way.jsonNodeInfo);
 	}
 
 	/**
@@ -183,7 +213,17 @@ public final class RouteWay {
 	 * @return the top of the route, at the node, as a route_top
 	 */
 	static Top toTop(OsmNode node, GeoNode route, int grade) throws JSONException {
-		JSONObject topInfo = new JSONObject(node.jsonNodeInfo.toString());
+		return toTop(node.jsonNodeInfo, route, grade);
+	}
+
+	/**
+	 * @param nodeInfo the node of the anchor, as stored
+	 * @param route    the route, or the pitch, the anchor stands for
+	 * @param grade    its grade, as its pins and its line show it, under 0 for none
+	 * @return the anchor at the node, as a route_top
+	 */
+	static Top toTop(JSONObject nodeInfo, GeoNode route, int grade) throws JSONException {
+		JSONObject topInfo = new JSONObject(nodeInfo.toString());
 		JSONObject topTags = topInfo.optJSONObject(ClimbingTags.KEY_TAGS);
 		if (topTags == null) {
 			topTags = new JSONObject();

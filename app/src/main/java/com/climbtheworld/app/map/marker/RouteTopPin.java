@@ -3,8 +3,9 @@ package com.climbtheworld.app.map.marker;
 /**
  * The head of the pin of a route top, in dp on the viewport of ic_poi_route_top, the drawable
  * of what hangs under it: a circle the size of the head of a route pin, cut from its top,
- * clockwise, in one equal slice for each route ending there, with the two bolts of the anchor
- * on its lower edge, where the chains of the drawable start. PoiMarkerDrawable draws it.
+ * clockwise, in one equal slice for each route ending there, or pitch starting from it, see
+ * RouteWay.Top, with the two bolts of the anchor on its lower edge, where the chains of the
+ * drawable start. PoiMarkerDrawable draws it.
  */
 final class RouteTopPin {
 	static final float HEAD_CENTER_X = 12f;

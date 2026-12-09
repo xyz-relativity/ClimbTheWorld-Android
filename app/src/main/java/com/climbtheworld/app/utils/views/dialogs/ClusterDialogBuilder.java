@@ -23,6 +23,7 @@ import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.climbing.ClimbingParent;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
 import com.climbtheworld.app.map.widget.climbing.ClusterContentResolver;
+import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.storage.DataManager;
 import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
@@ -82,10 +83,11 @@ public class ClusterDialogBuilder {
 
 	/**
 	 * Lists the routes ending at a top, see RouteWay.Top, for the user to open one of them: the
-	 * top says nothing of any one of them.
+	 * top says nothing of any one of them. Likewise the pitches starting from the anchor
+	 * between two pitches of a route relation.
 	 *
 	 * @param top    the top, whose pin heads the list
-	 * @param routes its routes
+	 * @param routes its routes, and the pitches starting from it
 	 */
 	public static void showRouteTopDialog(AppCompatActivity parent, GeoNode top,
 	                                      List<GeoNode> routes) {
@@ -101,12 +103,27 @@ public class ClusterDialogBuilder {
 			protected void thenDoUiRelatedWork(List<ClusterEntry> entries) {
 				DialogBuilder.dismissLoadingDialogue();
 				showDialog(parent, parent.getResources().getQuantityString(
-								R.plurals.route_top_routes, routes.size(), routes.size()),
+								routeTopTitle(routes), routes.size(), routes.size()),
 						new PoiMarkerDrawable(parent, new DisplayableGeoNode(top),
 								PoiMarkerDrawable.PinShape.slim).getDrawable(),
 						entries, null);
 			}
 		});
+	}
+
+	// What the list of an anchor is of: the routes ending there, the pitches starting from it,
+	// or both.
+	private static int routeTopTitle(List<GeoNode> routes) {
+		int pitches = 0;
+		for (GeoNode route : routes) {
+			if (route instanceof RouteRelation.Pitch) {
+				pitches++;
+			}
+		}
+		if (pitches == 0) {
+			return R.plurals.route_top_routes;
+		}
+		return pitches == routes.size() ? R.plurals.anchor_pitches : R.plurals.anchor_routes;
 	}
 
 	/**

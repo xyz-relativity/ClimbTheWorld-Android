@@ -574,7 +574,7 @@ public final class ClimbingRouteCounter {
 			// The pin shows the count of the matching routes, see pin.
 			return "0".equals(pin.getKey(ClimbingTags.KEY_ROUTES));
 		}
-		for (GeoNode route : RouteStandIn.routesOf(pin)) {
+		for (GeoNode route : RouteStandIn.filteredBy(pin)) {
 			if (routeFilter.test(route)) {
 				return false;
 			}

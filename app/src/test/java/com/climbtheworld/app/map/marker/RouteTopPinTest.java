@@ -22,8 +22,13 @@ public class RouteTopPinTest {
 	private static final Pattern MOVE = Pattern.compile("M(-?[\\d.]+),(-?[\\d.]+)");
 
 	@Test
-	public void headIsCentredOnTheDrawable() throws Exception {
-		Element vector = SlimPinShapeTest.loadVector("ic_poi_route_top.xml");
+	public void headIsCentredOnTheDrawables() throws Exception {
+		assertHeadIsCentredOn("ic_poi_route_top.xml");
+		assertHeadIsCentredOn("ic_poi_pitch_anchor.xml");
+	}
+
+	private static void assertHeadIsCentredOn(String drawable) throws Exception {
+		Element vector = SlimPinShapeTest.loadVector(drawable);
 		float width = Float.parseFloat(vector.getAttributeNS(ANDROID_NS, "viewportWidth"));
 		assertEquals(width / 2, RouteTopPin.HEAD_CENTER_X, 0.001f);
 		// The outline of the head, half inside and half outside, fits the drawable.
@@ -35,6 +40,20 @@ public class RouteTopPinTest {
 				vector.getAttributeNS(ANDROID_NS, "width"));
 		assertEquals(vector.getAttributeNS(ANDROID_NS, "viewportHeight") + "dp",
 				vector.getAttributeNS(ANDROID_NS, "height"));
+	}
+
+	@Test
+	public void stemOfThePitchAnchorStartsUnderTheHead() throws Exception {
+		// The stem is the first path, and starts with a move.
+		NodeList paths = SlimPinShapeTest.loadVector("ic_poi_pitch_anchor.xml")
+				.getElementsByTagName("path");
+		Matcher start = MOVE.matcher(
+				((Element) paths.item(0)).getAttributeNS(ANDROID_NS, "pathData"));
+		assertTrue(start.find());
+		double fromCentre = Math.hypot(
+				Float.parseFloat(start.group(1)) - RouteTopPin.HEAD_CENTER_X,
+				Float.parseFloat(start.group(2)) - RouteTopPin.HEAD_CENTER_Y);
+		assertTrue(fromCentre < RouteTopPin.HEAD_RADIUS);
 	}
 
 	@Test

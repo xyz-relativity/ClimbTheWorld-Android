@@ -31,6 +31,7 @@ public class SlimPinShapeTest {
 	@Test
 	public void routeTopPinTipIsTheBottomCentre() throws Exception {
 		assertTipIsTheBottomCentre("ic_poi_route_top.xml");
+		assertTipIsTheBottomCentre("ic_poi_pitch_anchor.xml");
 	}
 
 	@Test
