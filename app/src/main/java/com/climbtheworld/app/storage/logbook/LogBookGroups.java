@@ -39,6 +39,42 @@ public final class LogBookGroups {
 	 */
 	public static <T> List<Row<T>> rows(List<T> items, Function<T, List<LogBookGroup>> pathOf,
 	                                    Predicate<String> collapsed) {
+		List<Row<T>> result = new ArrayList<>();
+		addRows(tree(items, pathOf), 0, result, byKindThenName(), collapsed);
+		return result;
+	}
+
+	/**
+	 * What a tap on a collapsed heading opens: its group, then, while the group opened last
+	 * holds a single subgroup and no entry of its own, that subgroup, down to a group holding
+	 * more than one thing, or entries only.
+	 *
+	 * @param pathOf  as for {@link #rows(List, Function, Predicate)}, on the listed items, so that
+	 *                a group holding one thing is one that lists one thing
+	 * @param groupId the tapped heading's, as {@link Row#groupId()} gives it
+	 * @return the ids of the groups to expand, the tapped one first
+	 */
+	public static <T> List<String> groupsToExpand(List<T> items,
+	                                              Function<T, List<LogBookGroup>> pathOf,
+	                                              String groupId) {
+		List<String> result = new ArrayList<>();
+		result.add(groupId);
+		Node<T> node = tree(items, pathOf);
+		for (String key : groupId.split(ID_SEPARATOR, -1)) {
+			node = node.children.get(key);
+			if (node == null) {
+				// No longer listed.
+				return result;
+			}
+		}
+		while (node.items.isEmpty() && node.children.size() == 1) {
+			node = node.children.values().iterator().next();
+			result.add(node.id);
+		}
+		return result;
+	}
+
+	private static <T> Node<T> tree(List<T> items, Function<T, List<LogBookGroup>> pathOf) {
 		Node<T> root = new Node<>(null, null);
 		for (T item : items) {
 			Node<T> node = root;
@@ -50,10 +86,7 @@ public final class LogBookGroups {
 			}
 			node.items.add(item);
 		}
-
-		List<Row<T>> result = new ArrayList<>();
-		addRows(root, 0, result, byKindThenName(), collapsed);
-		return result;
+		return root;
 	}
 
 	private static <T> void addRows(Node<T> node, int depth, List<Row<T>> result,

@@ -658,16 +658,37 @@ public class LogBookActivity extends AppCompatActivity {
 		private void refreshRows() {
 			shownRows.clear();
 			shownRows.addAll(LogBookGroups.rows(shownItems, item -> item.groups,
-					groupId -> groupsCollapsed != toggledGroups.contains(groupId)));
+					this::isGroupCollapsed));
 			listAdapter.notifyDataSetChanged();
 			updateExpandAll();
 		}
 
+		/**
+		 * Collapses an expanded group; expands a collapsed one, and on down through the groups
+		 * that list a single subgroup and nothing else, to where the list has a choice.
+		 */
 		private void toggleGroup(String groupId) {
-			if (!toggledGroups.remove(groupId)) {
-				toggledGroups.add(groupId);
+			if (isGroupCollapsed(groupId)) {
+				for (String id : LogBookGroups.groupsToExpand(shownItems, item -> item.groups,
+						groupId)) {
+					setGroupCollapsed(id, false);
+				}
+			} else {
+				setGroupCollapsed(groupId, true);
 			}
 			refreshRows();
+		}
+
+		private boolean isGroupCollapsed(String groupId) {
+			return groupsCollapsed != toggledGroups.contains(groupId);
+		}
+
+		private void setGroupCollapsed(String groupId, boolean collapsed) {
+			if (collapsed == groupsCollapsed) {
+				toggledGroups.remove(groupId);
+			} else {
+				toggledGroups.add(groupId);
+			}
 		}
 
 		/**

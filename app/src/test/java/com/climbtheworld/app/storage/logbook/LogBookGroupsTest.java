@@ -139,6 +139,60 @@ public class LogBookGroupsTest {
 	}
 
 	@Test
+	public void expandingGoesDownThroughGroupsHoldingASingleSubgroup() {
+		Map<String, List<LogBookGroup>> paths = new HashMap<>();
+		paths.put("Ula", Arrays.asList(FRANCE, VERDON, ESCALES));
+		paths.put("Pilier", Arrays.asList(FRANCE, VERDON, ESCALES));
+		List<String> items = Arrays.asList("Ula", "Pilier");
+
+		assertEquals(Arrays.asList("France", "Verdon", "Escalès"),
+				expanded(items, paths, FRANCE));
+	}
+
+	@Test
+	public void expandingGoesDownToASingleEntry() {
+		Map<String, List<LogBookGroup>> paths = new HashMap<>();
+		paths.put("Ula", Arrays.asList(FRANCE, VERDON, ESCALES));
+
+		assertEquals(Arrays.asList("France", "Verdon", "Escalès"),
+				expanded(List.of("Ula"), paths, FRANCE));
+	}
+
+	@Test
+	public void expandingStopsAtAGroupHoldingSeveralSubgroups() {
+		Map<String, List<LogBookGroup>> paths = new HashMap<>();
+		paths.put("Ula", Arrays.asList(FRANCE, VERDON, ESCALES));
+		paths.put("Dalle", Arrays.asList(FRANCE, ECRINS, AILEFROIDE));
+		List<String> items = Arrays.asList("Ula", "Dalle");
+
+		assertEquals(List.of("France"), expanded(items, paths, FRANCE));
+		// Lower down, from where the tap is.
+		assertEquals(Arrays.asList("Verdon", "Escalès"), expanded(items, paths, VERDON));
+	}
+
+	@Test
+	public void expandingStopsAtAGroupHoldingAnEntryBesideItsSubgroup() {
+		Map<String, List<LogBookGroup>> paths = new HashMap<>();
+		paths.put("Verdon area", Arrays.asList(FRANCE, VERDON));
+		paths.put("Ula", Arrays.asList(FRANCE, VERDON, ESCALES));
+		List<String> items = Arrays.asList("Verdon area", "Ula");
+
+		assertEquals(Arrays.asList("France", "Verdon"), expanded(items, paths, FRANCE));
+	}
+
+	@Test
+	public void expandingCountsTheListedEntriesOnly() {
+		Map<String, List<LogBookGroup>> paths = new HashMap<>();
+		paths.put("Ula", Arrays.asList(FRANCE, VERDON, ESCALES));
+		paths.put("Dalle", Arrays.asList(FRANCE, ECRINS, AILEFROIDE));
+		// A filter leaves Dalle out, so France lists Verdon only.
+		List<String> listed = List.of("Ula");
+
+		assertEquals(Arrays.asList("France", "Verdon", "Escalès"),
+				expanded(listed, paths, FRANCE));
+	}
+
+	@Test
 	public void emptyLogBookHasNoRows() {
 		assertEquals(new ArrayList<String>(), render(new ArrayList<>(), new HashMap<>()));
 	}
@@ -174,6 +228,25 @@ public class LogBookGroupsTest {
 			}
 		}
 		throw new AssertionError(group.name() + " is not listed");
+	}
+
+	/**
+	 * @return the names of the groups a tap on the heading of a group expands
+	 */
+	private static List<String> expanded(List<String> items, Map<String, List<LogBookGroup>> paths,
+	                                     LogBookGroup tapped) {
+		Map<String, String> names = new HashMap<>();
+		for (LogBookGroups.Row<String> row : LogBookGroups.rows(items, paths::get)) {
+			if (row.isHeading()) {
+				names.put(row.groupId(), row.group().name());
+			}
+		}
+		List<String> result = new ArrayList<>();
+		for (String id : LogBookGroups.groupsToExpand(items, paths::get,
+				idOf(items, paths, tapped))) {
+			result.add(names.get(id));
+		}
+		return result;
 	}
 
 	private static LogBookGroup group(LogBookGroup.Kind kind, String key, String name) {
