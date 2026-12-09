@@ -10,9 +10,10 @@
     android:viewportWidth="24"
     android:viewportHeight="42">
 
-    <!-- The tip, under the ring, which closes over where it starts. -->
+    <!-- The tip, under the ring, which closes over where it starts: as wide and as long as
+         the tip of the route pin, ic_poi_route, from where it leaves the body. -->
     <path
-        android:pathData="M10.6,33L10.6,37.6L12,41.5L13.4,37.6L13.4,33"
+        android:pathData="M10,31.7L10,35L12,41.5L14,35L14,31.7"
         android:strokeLineJoin="round"
         android:strokeWidth="1"
         android:fillColor="#ffffff"
@@ -21,14 +22,14 @@
 
     <!-- The chains, from each bolt down to the ring. -->
     <path
-        android:pathData="M5.8,22.13L10.76,29.38M18.2,22.13L13.24,29.38"
+        android:pathData="M5.8,22.13L10.09,27.34M18.2,22.13L13.91,27.34"
         android:strokeLineCap="round"
         android:strokeWidth="1.3"
         android:strokeColor="#000000" />
 
     <!-- The ring. -->
     <path
-        android:pathData="M9.8,31.2A2.2,2.2 0,1 1,14.2 31.2A2.2,2.2 0,1 1,9.8 31.2Z"
+        android:pathData="M9,29.66A3,3 0,1 1,15 29.66A3,3 0,1 1,9 29.66Z"
         android:strokeWidth="1.3"
         android:fillColor="#ffffff"
         android:fillAlpha="0.95"
