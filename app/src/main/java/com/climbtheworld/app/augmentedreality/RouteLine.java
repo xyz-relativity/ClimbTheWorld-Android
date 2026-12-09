@@ -18,6 +18,8 @@ import java.util.Map;
  * up to the anchor pin at its top.
  */
 public class RouteLine {
+	// The route, as the map has it.
+	public final RouteWay way;
 	public final GeoNode bottom;
 	public final RouteWay.Top top;
 	// In the colour of the grade, as the pins of the route.
@@ -31,6 +33,7 @@ public class RouteLine {
 	private ClimbingHull.GroundLine line;
 
 	private RouteLine(RouteWay route, RouteRelation routeRelation) {
+		this.way = route;
 		this.bottom = route.bottom;
 		this.top = route.top;
 		this.color = route.color;

@@ -402,6 +402,10 @@ public class AugmentedRealityScene {
 		for (RouteLine route : routeLines.getRoutes()) {
 			arViewManager.removePOIFromView(route.top);
 		}
+		// The anchors between the pitches of the route relations among them.
+		for (RouteWay.Top top : routeLines.getTops()) {
+			arViewManager.removePOIFromView(top);
+		}
 		for (ClimbingHull hull : climbingHulls.getHulls()) {
 			arViewManager.removePOIFromView(hull.pin);
 		}
@@ -863,10 +867,14 @@ public class AugmentedRealityScene {
 					if (only != null) {
 						break;
 					}
-					// A pitch of a route relation shows along with the route, which has the top.
+					// A pitch of a route relation shows along with the route, which has the top,
+					// and so does the anchor it starts from, between two pitches.
 					if (route.routeRelation != null) {
 						if (useTerrain && isRouteShown(route.routeRelation.start)) {
 							shownRoutes.add(route);
+							if (route.routeRelation.startsAtAnchor(route.way)) {
+								shownTops.add(route.bottom.getID());
+							}
 						}
 						continue;
 					}

@@ -168,6 +168,16 @@
         <item quantity="one">%d route ends here</item>
         <item quantity="other">%d routes end here</item>
     </plurals>
+    <plurals name="anchor_pitches">
+        <item quantity="one">%d pitch starts here</item>
+        <item quantity="other">%d pitches start here</item>
+    </plurals>
+    <plurals name="anchor_routes">
+        <item quantity="one">%d route or pitch at this anchor</item>
+        <item quantity="other">%d routes and pitches at this anchor</item>
+    </plurals>
+    <string name="pitch_number">Pitch %d</string>
+    <string name="pitch_of_route">%1$s, pitch %2$d</string>
     <string name="crag">Crag</string>
     <string name="crag_description">A small area with climbing routes, often just a small cliff face or a few boulders.</string>
     <string name="area">Area</string>

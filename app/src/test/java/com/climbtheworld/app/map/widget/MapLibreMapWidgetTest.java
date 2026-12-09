@@ -382,9 +382,12 @@ public class MapLibreMapWidgetTest {
 		assertEquals(2, shared.routes.size());
 		assertSame(leftRoute.bottom, shared.routes.get(0));
 		assertSame(rightRoute.bottom, shared.routes.get(1));
-		// It draws as the top of one route does: the anchor, whatever the routes.
-		assertEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(leftRoute.top)),
+		// Its head has a slice for each of them, so it is not drawn as the top of one is.
+		assertNotEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(leftRoute.top)),
 				MapLibreMapWidget.poiIconKey(pois.get(top.osmID)));
+		// The tops of the routes of one grade are drawn alike, and share their image.
+		assertEquals(imageId(new DisplayableGeoNode(leftRoute.top)),
+				imageId(new DisplayableGeoNode(rightRoute.top)));
 
 		// It shows with the first of its routes to show.
 		List<ClimbingGeometryBuilder.GeometrySpec> lines = new ArrayList<>();
@@ -456,6 +459,45 @@ public class MapLibreMapWidgetTest {
 		assertEquals(2, pois.size());
 		assertSame(route.start, pois.get(start.osmID).geoNode);
 		assertSame(route.top, pois.get(top.osmID).geoNode);
+
+		// The anchor between its pitches has the pin of the pitch starting from it.
+		List<ClimbingGeometryBuilder.GeometrySpec> lines = new ArrayList<>();
+		long[][] pitchNodes = {{11L, 12L}, {12L, 13L}};
+		for (int index = 0; index < pitchNodes.length; index++) {
+			OsmCollectionEntity way = new OsmCollectionEntity(new JSONObject()
+					.put("id", index + 1L)
+					.put("type", "way")
+					.put("nodes", new JSONArray().put(pitchNodes[index][0])
+							.put(pitchNodes[index][1]))
+					.put("tags", new JSONObject().put("sport", "climbing")
+							.put("climbing", "route")));
+			RouteWay pitch = RouteWay.fromWay(way, nodes);
+			lines.add(new ClimbingGeometryBuilder.GeometrySpec("route|way|" + index, pitch.path,
+					false, 0, pitch.color, 17 + index, 0, null, null, 0, false,
+					Collections.emptyList(), Collections.emptySortedMap(), 0, way, pitch));
+		}
+		Map<Long, RouteRelation> pitchRoutes = RouteRelation.byPitch(List.of(route));
+		MapLibreMapWidget.addPitchAnchors(pois, lines, pitchRoutes);
+		assertEquals(3, pois.size());
+		RouteWay.Top anchor = (RouteWay.Top) pois.get(12L).geoNode;
+		assertTrue(anchor.isRouteTop());
+		assertEquals(2L, anchor.routes.get(0).osmID);
+		assertEquals(2, ((RouteRelation.Pitch) anchor.routes.get(0)).number);
+		// It is drawn as an anchor on the way up, and not as the top of a route of its grade.
+		RouteWay.Top topOfTheSame = RouteWay.fromWay(routeWay(start, nodes.get(12L)), nodes).top;
+		assertEquals(anchor.sliceGrades(), topOfTheSame.sliceGrades());
+		assertNotEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(topOfTheSame)),
+				MapLibreMapWidget.poiIconKey(pois.get(12L)));
+		// The pins of the route were left as they are.
+		assertSame(route.start, pois.get(start.osmID).geoNode);
+		assertSame(route.top, pois.get(top.osmID).geoNode);
+
+		// The route shows whole, its anchor too, with the last of its pitches.
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(Collections.emptyList(), null,
+				lines, pitchRoutes);
+		assertEquals(18f, minZooms.get(start.osmID), 0);
+		assertEquals(18f, minZooms.get(12L), 0);
+		assertEquals(18f, minZooms.get(top.osmID), 0);
 	}
 
 	private static OsmNode node(Map<Long, OsmNode> nodes, long id, JSONObject tags)
@@ -546,13 +588,14 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
-	public void routeTopsShareOnePinImage() throws Exception {
+	public void routeTopsDrawnAlikeShareOnePinImage() throws Exception {
 		DisplayableGeoNode top = new DisplayableGeoNode(nodeWithTags(new JSONObject()
 				.put("sport", "climbing").put("climbing", "route_top")));
 		DisplayableGeoNode otherTop = new DisplayableGeoNode(new GeoNode(new JSONObject()
 				.put("id", 2L).put("type", "node").put("lat", 46).put("lon", 25)
 				.put("tags", new JSONObject().put("sport", "climbing")
 						.put("climbing", "route_top").put("name", "Belay"))));
+		// Two tops whose routes are not known, which draw alike.
 		assertEquals(MapLibreMapWidget.poiIconKey(top), MapLibreMapWidget.poiIconKey(otherTop));
 		assertEquals(imageId(top), imageId(otherTop));
 		// A faded top is drawn apart.

@@ -165,6 +165,18 @@
         <item quantity="many">%d de voies se terminent ici</item>
         <item quantity="other">%d voies se terminent ici</item>
     </plurals>
+    <plurals name="anchor_pitches">
+        <item quantity="one">%d longueur part d’ici</item>
+        <item quantity="many">%d de longueurs partent d’ici</item>
+        <item quantity="other">%d longueurs partent d’ici</item>
+    </plurals>
+    <plurals name="anchor_routes">
+        <item quantity="one">%d voie ou longueur à ce relais</item>
+        <item quantity="many">%d de voies et longueurs à ce relais</item>
+        <item quantity="other">%d voies et longueurs à ce relais</item>
+    </plurals>
+    <string name="pitch_number">Longueur %d</string>
+    <string name="pitch_of_route">%1$s, longueur %2$d</string>
     <string name="crag">Secteur</string>
     <string name="crag_description">Une petite zone avec des voies d’escalade, souvent une petite falaise ou quelques blocs.</string>
     <string name="area">Site</string>

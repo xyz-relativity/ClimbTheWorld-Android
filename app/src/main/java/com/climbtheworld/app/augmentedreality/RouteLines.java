@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,7 +41,8 @@ public class RouteLines {
 	 * Replaces the routes.
 	 *
 	 * @param relations the route relations, whose tops are pinned along with those of the routes
-	 *                  of their own
+	 *                  of their own, and the anchors between their pitches, as the map does,
+	 *                  see RouteRelation.anchors
 	 * @return the tops whose pin is to go: those no longer there, and those whose routes are no
 	 * longer the same, as a pin is kept for any top of its node
 	 */
@@ -50,12 +52,20 @@ public class RouteLines {
 			pinned.add(relation.top);
 		}
 		topIds.clear();
+		Map<RouteWay, RouteRelation> pitches = new LinkedHashMap<>();
 		for (RouteLine route : loaded) {
 			topIds.add(route.top.getID());
-			// A pitch of a route relation leaves its top to the relation.
+			// A pitch of a route relation leaves its top to the relation, and gives the anchor
+			// it starts from its pin.
 			if (route.routeRelation == null) {
 				pinned.add(route.top);
+			} else {
+				pitches.put(route.way, route.routeRelation);
 			}
+		}
+		for (RouteWay.Top anchor : RouteRelation.anchorsOf(pitches)) {
+			topIds.add(anchor.getID());
+			pinned.add(anchor);
 		}
 		Map<Long, RouteWay.Top> loadedTops = RouteWay.Top.byNode(pinned);
 		List<RouteWay.Top> stale = new ArrayList<>();
@@ -71,9 +81,10 @@ public class RouteLines {
 		return stale;
 	}
 
-	// Whether a tap on either opens the same routes, as they are now.
+	// Whether a tap on either opens the same routes, as they are now, and their pins draw alike.
 	private static boolean sameRoutes(RouteWay.Top earlier, RouteWay.Top loaded) {
-		if (earlier.routes.size() != loaded.routes.size()) {
+		if (earlier.routes.size() != loaded.routes.size()
+				|| !earlier.sliceGrades().equals(loaded.sliceGrades())) {
 			return false;
 		}
 		for (int index = 0; index < earlier.routes.size(); index++) {
@@ -128,9 +139,10 @@ public class RouteLines {
 
 	/**
 	 * The top pinned at a node: the one top of all the routes ending there, those mapped as a way
-	 * and the route relations, but not their pitches, which leave it to the relation.
+	 * and the route relations, but not their pitches, which leave it to the relation, and of
+	 * the pitches starting there, between two pitches of a route relation.
 	 *
-	 * @return the top, null when no route of its own ends at the node
+	 * @return the top, null when no route of its own ends at the node and no pitch starts there
 	 */
 	public RouteWay.Top getTop(long nodeId) {
 		return tops.get(nodeId);

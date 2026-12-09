@@ -4,6 +4,7 @@ import com.climbtheworld.app.storage.database.GeoNode;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -29,5 +30,19 @@ public abstract class RouteStandIn extends GeoNode {
 	public static List<GeoNode> routesOf(GeoNode poi) {
 		return poi instanceof RouteStandIn ? ((RouteStandIn) poi).routes
 				: Collections.singletonList(poi);
+	}
+
+	/**
+	 * @return what the display filters go by for the POI: the routes it stands for, see
+	 * routesOf, and for a pitch of a route relation the route, which its pitches go with, see
+	 * RouteRelation.Pitch
+	 */
+	public static List<GeoNode> filteredBy(GeoNode poi) {
+		List<GeoNode> result = new ArrayList<>();
+		for (GeoNode route : routesOf(poi)) {
+			result.add(route instanceof RouteRelation.Pitch
+					? ((RouteRelation.Pitch) route).route : route);
+		}
+		return result;
 	}
 }

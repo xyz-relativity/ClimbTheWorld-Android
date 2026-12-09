@@ -162,7 +162,8 @@ public class MapLibreMapWidget {
 	private static final int MAX_CACHED_HULL_LABEL_ICONS = 300;
 	// The most pixel bytes of the pin images given to the style in one call, see addImages.
 	private static final long MAX_IMAGE_BATCH_BYTES = 4 * 1024 * 1024;
-	// The pin image of the route tops, the same for them all, see poiIconKey and poiImageId.
+	// The pin images of the route tops, which those drawn alike share, see poiIconKey and
+	// poiImageId.
 	private static final String ROUTE_TOP_ICON_KEY = "route_top|";
 	private static final float HULL_OUTLINE_WIDTH_DP = 1f;
 	// The hull polygons, which the fill layer fills and the outline layer draws the rings of.
@@ -487,8 +488,9 @@ public class MapLibreMapWidget {
 	 * crag or area, which show from where it hands over to them. A route mapped as a way shows
 	 * whole, its line, its bottom and its top alike, from where its line does, see
 	 * PinZoomWindows.Result.wayZoom: its top goes with it, as a crag often lists only where the
-	 * route starts. A route relation shows its start and its top with the last of its pitches.
-	 * A top several routes end at shows with the first of them to show.
+	 * route starts. A route relation shows its start, its top and the anchors between its
+	 * pitches with the last of its pitches. A top several routes end at shows with the first of
+	 * them to show.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 */
@@ -511,6 +513,9 @@ public class MapLibreMapWidget {
 		// The zoom of each route relation, by the marker ID of its start.
 		Map<Long, Float> relationZooms = new HashMap<>();
 		Map<Long, RouteRelation> relations = new HashMap<>();
+		// The anchors between the pitches of each route relation, see addPitchAnchors, by the
+		// marker ID of its start.
+		Map<Long, Set<Long>> relationAnchors = new HashMap<>();
 		// The zoom of each top, of the routes it is the pin of, see addRouteTop.
 		Map<Long, Float> topZooms = new HashMap<>();
 		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
@@ -522,6 +527,10 @@ public class MapLibreMapWidget {
 				long startId = markerId(routeRelation.start);
 				relationZooms.merge(startId, geometry.minZoom, Math::max);
 				relations.put(startId, routeRelation);
+				if (routeRelation.startsAtAnchor(geometry.route)) {
+					relationAnchors.computeIfAbsent(startId, start -> new HashSet<>())
+							.add(markerId(geometry.route.bottom));
+				}
 			} else {
 				result.put(markerId(geometry.route.bottom), geometry.minZoom);
 				if (geometry.route.bottomPinned) {
@@ -535,9 +544,13 @@ public class MapLibreMapWidget {
 		}
 		for (Map.Entry<Long, Float> relationZoom : relationZooms.entrySet()) {
 			result.merge(relationZoom.getKey(), relationZoom.getValue(), Math::max);
-			long topId = markerId(relations.get(relationZoom.getKey()).top);
-			topZooms.merge(topId, Math.max(relationZoom.getValue(),
-					nodeZooms.getOrDefault(topId, relationZoom.getValue())), Math::min);
+			Set<Long> anchorIds = new HashSet<>(relationAnchors.getOrDefault(
+					relationZoom.getKey(), Collections.emptySet()));
+			anchorIds.add(markerId(relations.get(relationZoom.getKey()).top));
+			for (long topId : anchorIds) {
+				topZooms.merge(topId, Math.max(relationZoom.getValue(),
+						nodeZooms.getOrDefault(topId, relationZoom.getValue())), Math::min);
+			}
 		}
 		result.putAll(topZooms);
 		return result;
@@ -582,10 +595,11 @@ public class MapLibreMapWidget {
 				// The top of a route, and the start of a route relation, leave the details to the
 				// route, as in the AR view. The top of several routes lists them, see
 				// NodeDialogBuilder.showNodeInfoDialog; an editor, which takes the taps to add
-				// what is tapped, cannot tell which of them is meant.
+				// what is tapped, cannot tell which of them is meant, and has no use for a
+				// pitch of a route relation, which the anchor it starts from opens.
 				if (poi != null && poi.geoNode instanceof RouteStandIn) {
 					List<GeoNode> routes = ((RouteStandIn) poi.geoNode).routes;
-					if (routes.size() == 1) {
+					if (routes.size() == 1 && !(routes.get(0) instanceof RouteRelation.Pitch)) {
 						poi = new DisplayableGeoNode(routes.get(0), poi.isShowPoiInfoDialog());
 					} else if (onPoiClickListener != null) {
 						return true;
@@ -1484,6 +1498,7 @@ public class MapLibreMapWidget {
 							addRouteTop(visiblePois, geometry.route);
 						}
 					}
+					addPitchAnchors(visiblePois, pendingClimbingGeometry, pitchRoutes);
 					Map<Long, Float> poiMinZooms = poiMinZooms(visiblePois.values(),
 							loadedGeometry.zooms, pendingClimbingGeometry, pitchRoutes);
 					loadedPoiMinZooms = poiMinZooms;
@@ -1635,6 +1650,29 @@ public class MapLibreMapWidget {
 		addTop(pois, route.top);
 	}
 
+	/**
+	 * Pins the anchors between the pitches of the route relations, as the AR view does: the
+	 * anchor pin of the pitches starting from each, see RouteRelation.anchors, as the top of a
+	 * route, see addRouteTop, and one with it where routes end at the same node.
+	 *
+	 * @param pitchRoutes the route relations by the IDs of their pitches
+	 */
+	static void addPitchAnchors(Map<Long, DisplayableGeoNode> pois,
+	                            List<ClimbingGeometryBuilder.GeometrySpec> geometries,
+	                            Map<Long, RouteRelation> pitchRoutes) {
+		Map<RouteWay, RouteRelation> pitches = new LinkedHashMap<>();
+		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
+			RouteRelation routeRelation = geometry.route != null
+					? pitchRoutes.get(geometry.collection.osmID) : null;
+			if (routeRelation != null) {
+				pitches.put(geometry.route, routeRelation);
+			}
+		}
+		for (RouteWay.Top anchor : RouteRelation.anchorsOf(pitches)) {
+			addTop(pois, anchor);
+		}
+	}
+
 	private static void addTop(Map<Long, DisplayableGeoNode> pois, RouteWay.Top top) {
 		DisplayableGeoNode pinned = pois.get(markerId(top));
 		if (pinned != null && pinned.geoNode instanceof RouteWay.Top) {
@@ -1648,14 +1686,15 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Whether the POI shows as a ghost. The start of a route relation goes with the route, and
-	 * the top of routes with the last of them the display filters leave.
+	 * Whether the POI shows as a ghost. The start of a route relation goes with the route, the
+	 * top of routes with the last of them the display filters leave, and the anchor pitches
+	 * start from with their routes.
 	 */
 	private boolean isGhost(GeoNode poi) {
 		if (forceGhostPois) {
 			return true;
 		}
-		for (GeoNode route : RouteStandIn.routesOf(poi)) {
+		for (GeoNode route : RouteStandIn.filteredBy(poi)) {
 			if (NodeDisplayFilters.matchFilters(configs, route)) {
 				return false;
 			}
@@ -2139,12 +2178,18 @@ public class MapLibreMapWidget {
 
 	/**
 	 * What the pin of a POI is drawn from, so that a pin is drawn again only when it changes. A
-	 * route top has a pin of its own, the same for every top: the anchor pin shows nothing of
-	 * its node or its routes, only whether it is faded.
+	 * route top has a pin of its own, which shows nothing of its node: only the grades of the
+	 * routes ending there, one slice of its head each, whether it is the anchor between two
+	 * pitches, which has another pin under the same head, and whether it is faded.
 	 */
 	static String poiIconKey(DisplayableGeoNode poi) {
 		if (poi.geoNode.isRouteTop()) {
-			return ROUTE_TOP_ICON_KEY + poi.getAlpha();
+			StringBuilder grades = new StringBuilder();
+			for (int grade : RouteWay.Top.sliceGrades(poi.geoNode)) {
+				grades.append(grade).append(',');
+			}
+			return ROUTE_TOP_ICON_KEY + poi.getAlpha() + "|" + grades
+					+ (RouteWay.Top.isPitchAnchor(poi.geoNode) ? "|pitch" : "");
 		}
 		StringBuilder styles = new StringBuilder();
 		for (GeoNode.ClimbingStyle style : poi.geoNode.getPinStyles()) {
@@ -2163,15 +2208,16 @@ public class MapLibreMapWidget {
 
 	/**
 	 * The style image of the pin of a POI. Each POI has its own, but the route tops, which share
-	 * one for all those drawn alike: a crag's routes have as many tops as starts, so half the
-	 * pin images of a view would be copies of it.
+	 * one for all those drawn alike, as the tops of the routes of one grade: a crag's routes
+	 * have as many tops as starts, so many of the pin images of a view would be copies.
 	 *
 	 * @param iconKey what the pin is drawn from, see poiIconKey
 	 */
 	static String poiImageId(DisplayableGeoNode poi, String iconKey) {
-		String drawn = Integer.toUnsignedString(iconKey.hashCode());
-		return poi.geoNode.isRouteTop() ? "ctw-poi-top-" + drawn
-				: "ctw-poi-" + poi.geoNode.osmID + "-" + drawn;
+		// The key of a top is short, and says all of how it is drawn.
+		return poi.geoNode.isRouteTop() ? "ctw-poi-" + iconKey
+				: "ctw-poi-" + poi.geoNode.osmID + "-"
+				+ Integer.toUnsignedString(iconKey.hashCode());
 	}
 
 	/**
