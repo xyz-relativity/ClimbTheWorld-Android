@@ -19,7 +19,9 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.res.ResourcesCompat;
 
+import com.climbtheworld.app.R;
 import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.converter.tools.GradeSystem;
 import com.climbtheworld.app.map.DisplayableGeoNode;
@@ -52,17 +54,20 @@ public class PoiMarkerDrawable extends Drawable {
 	final DisplayableGeoNode poi;
 	private final boolean slim;
 	private final boolean routeTop;
-	// Whether the route top is the anchor between two pitches of a route, which has a pin of
-	// its own under the same head, without the bolts, see RouteWay.Top.isPitchAnchor.
+	// Whether the route top is the anchor between two pitches of a route, which has an icon
+	// of its own in the head of the same pin, see RouteWay.Top.isPitchAnchor.
 	private final boolean pitchAnchor;
-	// The grades of the routes a route top is the anchor of, one slice of its head for each,
-	// see RouteWay.Top.sliceGrades; none for any other pin, and for a top whose routes are not
+	// The grades of the routes a route top is the anchor of, one cell of its body for each,
+	// see RouteWay.Top.cellGrades; none for any other pin, and for a top whose routes are not
 	// known.
 	private final List<Integer> topGrades;
 	private Paint topPaint;
-	private final RectF topOval = new RectF();
-	// The lines between the slices, null without any.
+	// The outline of the pin of a route top and the lines closing its cells, in dp, see
+	// RouteTopPin.
+	private Path topOutline;
 	private Path topLines;
+	// The icon in its head, null if it could not be loaded.
+	private Drawable topIcon;
 	// The length of the route, which slim route pins show on their right, null without one.
 	private final String lengthLabel;
 	// The room on either side of the pin for its length.
@@ -198,29 +203,15 @@ public class PoiMarkerDrawable extends Drawable {
 	private final static int STYLE_TOP_OFFSET = Globals.convertDpToPixel(57).intValue();
 	private final static float STYLE_ICON_SIZE = Globals.convertDpToPixel(10).floatValue();
 
-	// ic_poi_route geometry; its viewport is in dp. The head of a route top is where that of the
-	// route pin is, see RouteTopPin.
+	// ic_poi_route geometry; its viewport is in dp.
 	private final static float SLIM_HEAD_CENTER_Y = Globals.convertDpToPixel(12).floatValue();
 	private final static float SLIM_GRADE_MAX_WIDTH = Globals.convertDpToPixel(19).floatValue();
 	private final static float SLIM_NAME_TOP = Globals.convertDpToPixel(25).floatValue();
 	private final static float SLIM_NAME_BOTTOM = Globals.convertDpToPixel(63).floatValue();
 	private final static float SLIM_STYLE_CENTER_Y = Globals.convertDpToPixel(70).floatValue();
-	// The head of a route top, see RouteTopPin and drawTopHead.
-	private final static float TOP_HEAD_CENTER_Y =
-			Globals.convertDpToPixel(RouteTopPin.HEAD_CENTER_Y).floatValue();
-	private final static float TOP_HEAD_RADIUS =
-			Globals.convertDpToPixel(RouteTopPin.HEAD_RADIUS).floatValue();
-	private final static float TOP_LINE_WIDTH =
-			Globals.convertDpToPixel(RouteTopPin.LINE_WIDTH).floatValue();
-	private final static float TOP_BOLT_RADIUS =
-			Globals.convertDpToPixel(RouteTopPin.BOLT_RADIUS).floatValue();
-	private final static float TOP_BOLT_OFFSET_X =
-			Globals.convertDpToPixel(RouteTopPin.BOLT_OFFSET_X).floatValue();
-	private final static float TOP_BOLT_Y =
-			Globals.convertDpToPixel(RouteTopPin.BOLT_Y).floatValue();
-	// The count of its routes is written as a grade is, only smaller, to leave the slices
-	// around it in sight.
-	private final static float TOP_COUNT_FONT_SIZE = Globals.convertDpToPixel(14).floatValue();
+	// The pin of a route top is drawn in dp, see RouteTopPin and drawTop: how many pixels
+	// each is.
+	private final static float TOP_DP = Globals.convertDpToPixel(1).floatValue();
 	// Narrower letters fit more of the grade in the head and of the name along the body.
 	private final static String SLIM_FONT_FAMILY = "sans-serif-condensed";
 
@@ -274,10 +265,10 @@ public class PoiMarkerDrawable extends Drawable {
 		this.slim = shape == PinShape.slim
 				&& (nodeType == OsmEntity.EntityClimbingType.route || nodeType == OsmEntity.EntityClimbingType.others);
 		this.routeTop = slim && poi.getGeoNode().isRouteTop();
-		// The route top marker is the anchor of all the routes ending there: its head tells how
-		// many they are and of which grades, see drawTopHead, over its bolts, chains and ring,
-		// see ic_poi_route_top. It leaves the name and the length to the route bottom pins.
-		this.topGrades = routeTop ? RouteWay.Top.sliceGrades(poi.getGeoNode())
+		// The route top marker is the anchor of all the routes ending there: its body tells how
+		// many they are and of which grades, under the icon of the anchor in its head, see
+		// drawTop. It leaves the name and the length to the route bottom pins.
+		this.topGrades = routeTop ? RouteWay.Top.cellGrades(poi.getGeoNode())
 				: Collections.emptyList();
 		this.pitchAnchor = routeTop && RouteWay.Top.isPitchAnchor(poi.getGeoNode());
 		this.lengthLabel = slim && !routeTop ? RouteLength.label(
@@ -321,9 +312,13 @@ public class PoiMarkerDrawable extends Drawable {
 			drawPie(canvas);
 
 			//draw background
-			drawBitmap(canvas, background, lengthMargin + ringMargin, 0,
-					originalBitmap.getWidth(), originalBitmap.getHeight(), backgroundPaint);
-			drawTopHead(canvas);
+			if (routeTop) {
+				// Drawn as it is, as its length changes with its routes.
+				drawTop(canvas);
+			} else {
+				drawBitmap(canvas, background, lengthMargin + ringMargin, 0,
+						originalBitmap.getWidth(), originalBitmap.getHeight(), backgroundPaint);
+			}
 
 			//draw grade text
 			//outline
@@ -433,58 +428,57 @@ public class PoiMarkerDrawable extends Drawable {
 		canvas.restore();
 	}
 
-	// The head of a route top's pin, over what hangs under it, see ic_poi_route_top: a circle
-	// cut in one equal slice for each of the routes ending there, each in the colour of its
-	// grade, from the top of the head, clockwise, with a black line between each and the next;
-	// whole and in the colour of its grade for one route, white when the routes are not known.
-	// On its lower edge sit the two bolts the chains hang from. The count of the routes, for one
-	// route too, is written over its middle, as the grade of a route pin.
-	private void drawTopHead(Canvas canvas) {
-		if (!routeTop || topPaint == null) {
-			// Only route tops have one.
+	// The pin of a route top, the anchor of the routes ending there: the route pin's shape, its
+	// body a stack of cells, one for each of those routes, in the colour of its grade, the
+	// easiest under the head, each closed by a black line, and so as long as they are many,
+	// see RouteTopPin; one empty cell when the routes are not known. The head and the end are
+	// white, and the head holds the icon of the anchor: the two bolts chained down to a ring
+	// of a top, ic_route_top, or the two bolts of the anchor between two pitches,
+	// ic_pitch_anchor.
+	private void drawTop(Canvas canvas) {
+		if (topPaint == null || topOutline == null) {
 			return;
 		}
-		// The slices, the lines, the outline and the bolts are drawn whole, then shown as
+		float left = centerX - pinWidth / 2f;
+		// The cells, the lines, the outline and the icon are drawn whole, then shown as
 		// see-through as the pin: drawn see-through one over the other, each would show through
 		// the next.
-		canvas.saveLayerAlpha(centerX - TOP_HEAD_RADIUS - TOP_LINE_WIDTH,
-				TOP_HEAD_CENTER_Y - TOP_HEAD_RADIUS - TOP_LINE_WIDTH,
-				centerX + TOP_HEAD_RADIUS + TOP_LINE_WIDTH,
-				TOP_BOLT_Y + TOP_BOLT_RADIUS + TOP_LINE_WIDTH, alpha);
+		canvas.saveLayerAlpha(left, 0, left + pinWidth, pinHeight, alpha);
+		canvas.translate(left, 0);
+		canvas.scale(TOP_DP, TOP_DP);
+
+		int routes = topGrades.size();
+		int cells = RouteTopPin.cells(routes);
+		float bodyBottom = RouteTopPin.bodyBottom(routes);
 		int fillAlpha = Math.round(DisplayableGeoNode.POI_FILL_ALPHA * 255);
-		int slices = topGrades.size();
+		canvas.save();
+		canvas.clipPath(topOutline);
 		topPaint.setStyle(Paint.Style.FILL);
-		if (slices < 2) {
-			topPaint.setColor(slices == 0 ? DisplayableGeoNode.ROUTE_TOP_COLOR
-					: Globals.gradeToColorState(topGrades.get(0)).getDefaultColor());
+		topPaint.setColor(DisplayableGeoNode.ROUTE_TOP_COLOR);
+		topPaint.setAlpha(fillAlpha);
+		// The head, then the rounded end and the tip.
+		canvas.drawRect(0, 0, RouteTopPin.WIDTH, RouteTopPin.BODY_TOP, topPaint);
+		canvas.drawRect(0, bodyBottom, RouteTopPin.WIDTH, RouteTopPin.height(routes), topPaint);
+		for (int index = 0; index < cells; index++) {
+			topPaint.setColor(index < routes
+					? Globals.gradeToColorState(topGrades.get(index)).getDefaultColor()
+					: DisplayableGeoNode.ROUTE_TOP_COLOR);
 			topPaint.setAlpha(fillAlpha);
-			canvas.drawCircle(centerX, TOP_HEAD_CENTER_Y, TOP_HEAD_RADIUS, topPaint);
-		} else {
-			topOval.set(centerX - TOP_HEAD_RADIUS, TOP_HEAD_CENTER_Y - TOP_HEAD_RADIUS,
-					centerX + TOP_HEAD_RADIUS, TOP_HEAD_CENTER_Y + TOP_HEAD_RADIUS);
-			for (int index = 0; index < slices; index++) {
-				topPaint.setColor(
-						Globals.gradeToColorState(topGrades.get(index)).getDefaultColor());
-				topPaint.setAlpha(fillAlpha);
-				canvas.drawArc(topOval, RouteTopPin.startDegrees(index, slices),
-						RouteTopPin.sweepDegrees(slices), true, topPaint);
-			}
+			canvas.drawRect(RouteTopPin.BODY_LEFT, RouteTopPin.cellTop(index, routes),
+					RouteTopPin.BODY_RIGHT, RouteTopPin.cellTop(index + 1, routes), topPaint);
 		}
+		canvas.restore();
+
 		topPaint.setColor(Color.BLACK);
 		topPaint.setStyle(Paint.Style.STROKE);
-		topPaint.setStrokeWidth(TOP_LINE_WIDTH);
-		if (topLines != null) {
-			canvas.drawPath(topLines, topPaint);
-		}
-		canvas.drawCircle(centerX, TOP_HEAD_CENTER_Y, TOP_HEAD_RADIUS, topPaint);
-		if (!pitchAnchor) {
-			// The bolts of a top, which its chains hang from; the anchor between pitches is on
-			// a stem.
-			topPaint.setStyle(Paint.Style.FILL);
-			canvas.drawCircle(centerX - TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS,
-					topPaint);
-			canvas.drawCircle(centerX + TOP_BOLT_OFFSET_X, TOP_BOLT_Y, TOP_BOLT_RADIUS,
-					topPaint);
+		topPaint.setStrokeWidth(RouteTopPin.LINE_WIDTH);
+		canvas.drawPath(topLines, topPaint);
+		canvas.drawPath(topOutline, topPaint);
+		if (topIcon != null) {
+			// Its viewport is the square of the head.
+			topIcon.setBounds(0, 0, Math.round(RouteTopPin.WIDTH),
+					Math.round(2 * RouteTopPin.HEAD_CENTER_Y));
+			topIcon.draw(canvas);
 		}
 		canvas.restore();
 	}
@@ -606,7 +600,7 @@ public class PoiMarkerDrawable extends Drawable {
 
 	private void prepareForRender() {
 		prepareBackground(parentRef.get(), poi);
-		prepareTopHead();
+		prepareTop();
 		prepareLengthRender();
 		preparePie();
 		prepareGradeText();
@@ -615,26 +609,56 @@ public class PoiMarkerDrawable extends Drawable {
 		prepareStyleRender();
 	}
 
-	// The paint of the head of a route top and the lines between its slices, each from the
-	// middle of the head to its outline, see drawTopHead.
-	private void prepareTopHead() {
+	// The paint, the outline, the lines closing the cells and the icon of the pin of a route
+	// top, see drawTop. The outline is that of ic_poi_route, in dp, with the body as long as
+	// the cells need: from the left of the body, under the head, down round its end to the
+	// tip, up its right side, and over the head.
+	private void prepareTop() {
 		if (!routeTop) {
 			return;
 		}
 		topPaint = new Paint();
 		topPaint.setAntiAlias(true);
-		int slices = topGrades.size();
-		topLines = null;
-		if (slices > 1) {
-			// One path, so that where the lines meet none shows through another.
-			topLines = new Path();
-			for (int index = 0; index < slices; index++) {
-				double angle = Math.toRadians(RouteTopPin.startDegrees(index, slices));
-				topLines.moveTo(centerX, TOP_HEAD_CENTER_Y);
-				topLines.lineTo(centerX + (float) Math.cos(angle) * TOP_HEAD_RADIUS,
-						TOP_HEAD_CENTER_Y + (float) Math.sin(angle) * TOP_HEAD_RADIUS);
-			}
+		topPaint.setStrokeJoin(Paint.Join.ROUND);
+
+		int routes = topGrades.size();
+		float bodyBottom = RouteTopPin.bodyBottom(routes);
+		float endSweep = RouteTopPin.endSweepDegrees();
+		RectF end = new RectF(RouteTopPin.BODY_LEFT, bodyBottom - RouteTopPin.END_RADIUS,
+				RouteTopPin.BODY_RIGHT, bodyBottom + RouteTopPin.END_RADIUS);
+		RectF head = new RectF(RouteTopPin.HEAD_CENTER_X - RouteTopPin.HEAD_RADIUS,
+				RouteTopPin.HEAD_CENTER_Y - RouteTopPin.HEAD_RADIUS,
+				RouteTopPin.HEAD_CENTER_X + RouteTopPin.HEAD_RADIUS,
+				RouteTopPin.HEAD_CENTER_Y + RouteTopPin.HEAD_RADIUS);
+		Path outline = new Path();
+		outline.moveTo(RouteTopPin.BODY_LEFT, RouteTopPin.BODY_TOP);
+		outline.lineTo(RouteTopPin.BODY_LEFT, bodyBottom);
+		outline.arcTo(end, 180, -endSweep, false);
+		outline.lineTo(RouteTopPin.TIP_LEFT, bodyBottom + RouteTopPin.TIP_SHOULDER);
+		outline.lineTo(RouteTopPin.HEAD_CENTER_X, bodyBottom + RouteTopPin.TIP_POINT);
+		outline.lineTo(RouteTopPin.TIP_RIGHT, bodyBottom + RouteTopPin.TIP_SHOULDER);
+		outline.arcTo(end, endSweep, -endSweep, false);
+		outline.lineTo(RouteTopPin.BODY_RIGHT, RouteTopPin.BODY_TOP);
+		outline.arcTo(head, RouteTopPin.headStartDegrees(), RouteTopPin.headSweepDegrees(),
+				false);
+		outline.close();
+		topOutline = outline;
+
+		// Over each cell and under the last: across the body.
+		Path lines = new Path();
+		for (int index = 0; index <= RouteTopPin.cells(routes); index++) {
+			float lineY = RouteTopPin.cellTop(index, routes);
+			lines.moveTo(RouteTopPin.BODY_LEFT, lineY);
+			lines.lineTo(RouteTopPin.BODY_RIGHT, lineY);
 		}
+		topLines = lines;
+
+		AppCompatActivity parent = parentRef.get();
+		Drawable icon = parent == null ? null : ResourcesCompat.getDrawable(
+				parent.getResources(),
+				pitchAnchor ? R.drawable.ic_pitch_anchor : R.drawable.ic_route_top, null);
+		// Its own, as the pins are drawn from several threads.
+		topIcon = icon == null ? null : icon.mutate();
 	}
 
 	private boolean isGroupIcon() {
@@ -873,28 +897,30 @@ public class PoiMarkerDrawable extends Drawable {
 					DisplayableGeoNode.getArtificialPinColor(poi.geoNode.getArtificialKind()));
 		}
 
-		Drawable drawable = getBackgroundIcon(parent, poi, 1);
-		this.pinWidth = drawable.getIntrinsicWidth();
-		this.pinHeight = drawable.getIntrinsicHeight();
+		if (routeTop) {
+			// Drawn as it is, see drawTop: no bitmap, and the size RouteTopPin gives it.
+			this.pinWidth = Globals.convertDpToPixel(RouteTopPin.WIDTH).intValue();
+			this.pinHeight = (int) Math.round(
+					Globals.dpToPixel(RouteTopPin.height(topGrades.size())));
+			this.originalBitmap = null;
+		} else {
+			Drawable drawable = getBackgroundIcon(parent, poi, 1);
+			this.pinWidth = drawable.getIntrinsicWidth();
+			this.pinHeight = drawable.getIntrinsicHeight();
+			this.originalBitmap = ((BitmapDrawable) drawable).getBitmap();
+		}
 		this.IntrinsicWidth = pinWidth + 2 * lengthMargin + 2 * ringMargin;
 		this.IntrinsicHeight = pinHeight + ringTop;
-		this.originalBitmap = ((BitmapDrawable) drawable).getBitmap();
 		this.centerX = IntrinsicWidth / 2;
 	}
 
 	// The tinted pin in the colour prepareBackgroundIcon worked out, the given times its size.
+	// A route top has none, see drawTop.
 	private Drawable getBackgroundIcon(AppCompatActivity parent, DisplayableGeoNode poi,
 	                                   float scale) {
 		return slim
-				? MarkerUtils.getSlimRouteIcon(parent, color, slimPin(), scale)
+				? MarkerUtils.getSlimRouteIcon(parent, color, scale)
 				: MarkerUtils.getPoiIcon(parent, poi.geoNode, color, scale);
-	}
-
-	private MarkerUtils.SlimPin slimPin() {
-		if (pitchAnchor) {
-			return MarkerUtils.SlimPin.pitchAnchor;
-		}
-		return routeTop ? MarkerUtils.SlimPin.routeTop : MarkerUtils.SlimPin.route;
 	}
 
 	private void prepareNameText() {
@@ -975,8 +1001,7 @@ public class PoiMarkerDrawable extends Drawable {
 		this.gradeTextPaint.setTypeface(slim ? Typeface.create(SLIM_FONT_FAMILY, Typeface.BOLD)
 				: Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
 		this.gradeTextPaint.setLetterSpacing(-0.05f);
-		// The count of a route top's routes is written as a grade, only smaller.
-		float fontSize = routeTop ? TOP_COUNT_FONT_SIZE : GRADE_FONT_SIZE;
+		float fontSize = GRADE_FONT_SIZE;
 		this.gradeTextPaint.setTextSize(fontSize);
 		this.gradeTextPaint.setTextAlign(Paint.Align.CENTER);
 		this.gradeTextPaint.setLinearText(true);
@@ -997,8 +1022,8 @@ public class PoiMarkerDrawable extends Drawable {
 
 	private String getGradeString() {
 		if (routeTop) {
-			// In place of a grade, how many routes end there.
-			return RouteTopPin.count(topGrades.size());
+			// Its cells tell the grades of its routes.
+			return "";
 		}
 		if (poi.geoNode.getNodeType() == OsmEntity.EntityClimbingType.others) {
 			return MarkerUtils.UNKNOWN_TYPE;
@@ -1058,7 +1083,9 @@ public class PoiMarkerDrawable extends Drawable {
 			prepareForRender(false);
 		}
 		AppCompatActivity parent = parentRef.get();
-		Bitmap background = ((BitmapDrawable) getBackgroundIcon(parent, poi, scale)).getBitmap();
+		// A route top is drawn as it is, at any size, see drawTop.
+		Bitmap background = routeTop ? null
+				: ((BitmapDrawable) getBackgroundIcon(parent, poi, scale)).getBitmap();
 		Bitmap styleBitmap = styleIcon == null ? null : ((BitmapDrawable) MarkerUtils.getStyleIcon(
 				parent, poi.geoNode.getPinStyles(), (int) getStyleIconSize(), scale)).getBitmap();
 

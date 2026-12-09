@@ -1,0 +1,15 @@
+<!-- The icon in the head of the pin of the anchor between two pitches of a route, which the
+     pitches above start from: its two bolts, side by side. PoiMarkerDrawable draws it over the
+     head of the pin, which RouteTopPin places in the middle of this viewport, in dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- The bolts. -->
+    <path
+        android:pathData="M5,12A2.4,2.4 0,1 1,9.8 12A2.4,2.4 0,1 1,5 12ZM14.2,12A2.4,2.4 0,1 1,19 12A2.4,2.4 0,1 1,14.2 12Z"
+        android:strokeWidth="1.4"
+        android:strokeColor="#000000" />
+</vector>

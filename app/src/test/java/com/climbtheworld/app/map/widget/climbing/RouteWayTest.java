@@ -151,19 +151,19 @@ public class RouteWayTest {
 						new JSONObject().put("climbing", "route_bottom")
 								.put("sport", "climbing").put("name", "Easy")), top), nodes);
 
-		assertEquals(Collections.singletonList(hard), hardRoute.top.sliceGrades());
-		assertEquals(Collections.singletonList(-1), ungraded.top.sliceGrades());
+		assertEquals(Collections.singletonList(hard), hardRoute.top.cellGrades());
+		assertEquals(Collections.singletonList(-1), ungraded.top.cellGrades());
 		RouteWay.Top shared = hardRoute.top.with(ungraded.top).with(easyRoute.top);
-		assertEquals(Arrays.asList(easy, hard, -1), shared.sliceGrades());
-		assertEquals(shared.sliceGrades(), RouteWay.Top.sliceGrades(shared));
+		assertEquals(Arrays.asList(easy, hard, -1), shared.cellGrades());
+		assertEquals(shared.cellGrades(), RouteWay.Top.cellGrades(shared));
 		// However they were put together.
-		assertEquals(shared.sliceGrades(),
-				easyRoute.top.with(hardRoute.top).with(ungraded.top).sliceGrades());
+		assertEquals(shared.cellGrades(),
+				easyRoute.top.with(hardRoute.top).with(ungraded.top).cellGrades());
 		// A route counts once.
-		assertEquals(shared.sliceGrades(), shared.with(hardRoute.top).sliceGrades());
+		assertEquals(shared.cellGrades(), shared.with(hardRoute.top).cellGrades());
 
 		// A route_top node by itself: its routes are not known.
-		assertTrue(RouteWay.Top.sliceGrades(new GeoNode(new JSONObject(
+		assertTrue(RouteWay.Top.cellGrades(new GeoNode(new JSONObject(
 				top.jsonNodeInfo.toString()))).isEmpty());
 	}
 

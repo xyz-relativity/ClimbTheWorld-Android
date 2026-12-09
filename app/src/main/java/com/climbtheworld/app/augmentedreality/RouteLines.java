@@ -84,7 +84,7 @@ public class RouteLines {
 	// Whether a tap on either opens the same routes, as they are now, and their pins draw alike.
 	private static boolean sameRoutes(RouteWay.Top earlier, RouteWay.Top loaded) {
 		if (earlier.routes.size() != loaded.routes.size()
-				|| !earlier.sliceGrades().equals(loaded.sliceGrades())) {
+				|| !earlier.cellGrades().equals(loaded.cellGrades())) {
 			return false;
 		}
 		for (int index = 0; index < earlier.routes.size(); index++) {

@@ -282,40 +282,21 @@ public class MarkerUtils {
 	}
 
 	/**
-	 * The slim pins: that of a route, and what is under the head of the pins of the anchors,
-	 * whose head PoiMarkerDrawable draws, see RouteTopPin.
-	 */
-	public enum SlimPin {
-		route(R.drawable.ic_poi_route),
-		// The top of routes: the chains and the ring hanging from its two bolts, and the tip.
-		routeTop(R.drawable.ic_poi_route_top),
-		// The anchor between two pitches of a route: the stem with a ring around it.
-		pitchAnchor(R.drawable.ic_poi_pitch_anchor);
-
-		private final int drawableId;
-
-		SlimPin(int drawableId) {
-			this.drawableId = drawableId;
-		}
-	}
-
-	/**
 	 * The slim pin of a route, which the maps, the augmented reality view and the route lists of a
 	 * crag use so that the routes along a cliff overlap less. It is drawn at its own size rather
 	 * than {@link IconType#poiRouteIcon}.
 	 *
-	 * @param slimPin which of the slim pins to draw
-	 * @param scale   how many times bigger than on the map to draw it, from the vector, so that
-	 *                it is as sharp
+	 * @param scale how many times bigger than on the map to draw it, from the vector, so that
+	 *              it is as sharp
 	 */
 	public static Drawable getSlimRouteIcon(AppCompatActivity parent, ColorStateList color,
-	                                        SlimPin slimPin, float scale) {
-		final String cacheKey = IconScale.key("slimRoute" + "|" + slimPin + "|" + color, scale);
+	                                        float scale) {
+		final String cacheKey = IconScale.key("slimRoute" + "|" + color, scale);
 		if (!iconCache.containsKey(cacheKey)) {
 			synchronized (iconCache) {
 				if (!iconCache.containsKey(cacheKey)) {
 					Drawable pin = ResourcesCompat.getDrawable(parent.getResources(),
-							slimPin.drawableId, null).mutate();
+							R.drawable.ic_poi_route, null).mutate();
 					pin.setTintList(color);
 					pin.setTintMode(PorterDuff.Mode.MULTIPLY);
 
@@ -345,11 +326,10 @@ public class MarkerUtils {
 		if (cached != null) {
 			return cached;
 		}
-		int height = IconType.poiRouteIcon.getIconPxHeight();
-		for (SlimPin slimPin : SlimPin.values()) {
-			height = Math.max(height, ResourcesCompat.getDrawable(parent.getResources(),
-					slimPin.drawableId, null).getIntrinsicHeight());
-		}
+		// The pin of a route top is no taller than the slim route pin, see RouteTopPin.
+		int height = Math.max(IconType.poiRouteIcon.getIconPxHeight(),
+				ResourcesCompat.getDrawable(parent.getResources(), R.drawable.ic_poi_route, null)
+						.getIntrinsicHeight());
 		tallestPinHeights.put(key, height);
 		return height;
 	}

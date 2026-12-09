@@ -112,9 +112,9 @@ public final class RouteRelation {
 
 	/**
 	 * The anchors between the pitches of the route, as POIs: one for each node pitches start
-	 * from, see startsAtAnchor, with the anchor pin of a route top, of those pitches. Its head
-	 * is in the colour of the grade of the pitch, cut in slices where several start, and a tap
-	 * opens the pitch, or lists them. A pitch with no name of its own is called by its route
+	 * from, see startsAtAnchor, with the anchor pin of a route top, of those pitches. Its body
+	 * has a cell in the colour of the grade of each pitch starting there, and a tap opens the
+	 * pitch, or lists them. A pitch with no name of its own is called by its route
 	 * and its number, counted up from the start of the route.
 	 *
 	 * @param pitches the pitches of the route, as routes mapped as a way; those not loaded are

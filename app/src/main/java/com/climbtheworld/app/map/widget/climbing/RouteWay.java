@@ -20,20 +20,20 @@ import java.util.function.Function;
 
 /**
  * A route mapped as a way from its bottom to its top (climbing=route), which the map and the AR
- * view draw as a line in the colour of its grade, up to the anchor pin at its top, whose head
- * is in that colour too. The grade and the other details of the route are on its bottom, see
+ * view draw as a line in the colour of its grade, up to the anchor pin at its top, which has
+ * a cell in that colour too. The grade and the other details of the route are on its bottom, see
  * route_top_note, or else on the way.
  */
 public final class RouteWay {
 	/**
 	 * The top of the routes ending at a node, as a POI: the anchor they share. Its pin tells how
-	 * many they are and of which grades, its head cut in one slice for each, see sliceGrades,
+	 * many they are and of which grades, its body a stack of one cell for each, see cellGrades,
 	 * and leaves their names and the rest to the routes.
 	 * <p>
 	 * The anchor between two pitches of a route relation is one too, of the pitches starting
-	 * from it, see RouteRelation.anchors: what is climbed next from there, with a pin of its
-	 * own, see isPitchAnchor. An anchor routes end at and pitches start from is of them all, and
-	 * has the pin of a top.
+	 * from it, see RouteRelation.anchors: what is climbed next from there, with an icon of its
+	 * own in the head of the pin, see isPitchAnchor. An anchor routes end at and pitches start
+	 * from is of them all, and has the icon of a top.
 	 */
 	public static final class Top extends RouteStandIn {
 		// The grade of each of the routes, as its pins and its line show it: that of its bottom,
@@ -54,11 +54,11 @@ public final class RouteWay {
 		}
 
 		/**
-		 * The slices of the head of the pin: the grade of each of the routes, the easiest first,
-		 * those of no known grade last, each under 0. The pin draws them from the top of the
-		 * head, clockwise, so tops of routes of the same grades look the same.
+		 * The cells of the body of the pin: the grade of each of the routes, the easiest first,
+		 * those of no known grade last, each under 0. The pin draws them from under its head,
+		 * down, so tops of routes of the same grades look the same.
 		 */
-		public List<Integer> sliceGrades() {
+		public List<Integer> cellGrades() {
 			List<Integer> known = new ArrayList<>();
 			List<Integer> unknown = new ArrayList<>();
 			for (int grade : grades) {
@@ -70,12 +70,12 @@ public final class RouteWay {
 		}
 
 		/**
-		 * @return the slices of the head of the pin of the POI, see sliceGrades; none for
+		 * @return the cells of the body of the pin of the POI, see cellGrades; none for
 		 * anything but the top of routes, such as a route_top node by itself, whose routes are
 		 * not known
 		 */
-		public static List<Integer> sliceGrades(GeoNode poi) {
-			return poi instanceof Top ? ((Top) poi).sliceGrades() : Collections.emptyList();
+		public static List<Integer> cellGrades(GeoNode poi) {
+			return poi instanceof Top ? ((Top) poi).cellGrades() : Collections.emptyList();
 		}
 
 		/**

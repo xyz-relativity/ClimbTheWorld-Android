@@ -126,7 +126,7 @@ public class RouteRelationTest {
 		assertFalse(RouteWay.Top.isPitchAnchor(route.route));
 		assertEquals(nodes.get(11L).decimalLatitude, belay.decimalLatitude, 0);
 		// It is the anchor of the pitch starting from it, in the colour of its grade.
-		assertEquals(Collections.singletonList(second.grade), belay.sliceGrades());
+		assertEquals(Collections.singletonList(second.grade), belay.cellGrades());
 		assertTrue(second.grade >= 0);
 		assertEquals(1, belay.routes.size());
 		RouteRelation.Pitch pitch = (RouteRelation.Pitch) belay.routes.get(0);
@@ -171,7 +171,7 @@ public class RouteRelationTest {
 		assertEquals(11L, anchors.get(0).getID());
 		assertEquals(2, anchors.get(0).routes.size());
 		// The easiest first, as on any top.
-		assertEquals(Arrays.asList(variant.grade, second.grade), anchors.get(0).sliceGrades());
+		assertEquals(Arrays.asList(variant.grade, second.grade), anchors.get(0).cellGrades());
 		assertEquals(2, ((RouteRelation.Pitch) anchors.get(0).routes.get(1)).number);
 
 		// A route ending at the anchor shares the pin with the pitches starting from it.
