@@ -87,7 +87,9 @@ public final class RouteRelation {
 			}
 		}
 		return new RouteRelation(route, new Start(startInfo, route),
-				RouteWay.toTop(ends[1], route), RouteWay.gradeColor(tags),
+				RouteWay.toTop(ends[1], route,
+						GeoNode.getLevelId(tags, ClimbingTags.KEY_GRADE_TAG)),
+				RouteWay.gradeColor(tags),
 				Collections.unmodifiableSet(pitchIds));
 	}
 

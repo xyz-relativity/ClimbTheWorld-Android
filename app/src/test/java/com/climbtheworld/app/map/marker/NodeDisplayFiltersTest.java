@@ -208,12 +208,14 @@ public class NodeDisplayFiltersTest {
 	}
 
 	/**
-	 * @param osmType the OSM type of the route's element: node, way or relation
+	 * @param osmType the OSM type of the route's element: node, way or relation. A node is the
+	 *                bottom of the route, as only a node can be; a way or relation the route.
 	 */
 	private static GeoNode route(String name, long osmId, String osmType, String uiaaGrade,
 	                             GeoNode.ClimbingStyle... styles) throws JSONException {
 		JSONObject tags = new JSONObject().put("sport", "climbing")
-				.put("climbing", "route_bottom").put("name", name);
+				.put("climbing", "node".equals(osmType) ? "route_bottom" : "route")
+				.put("name", name);
 		if (uiaaGrade != null) {
 			tags.put("climbing:grade:uiaa", uiaaGrade);
 		}

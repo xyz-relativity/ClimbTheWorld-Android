@@ -286,7 +286,8 @@ public class MarkerUtils {
 	 * crag use so that the routes along a cliff overlap less. It is drawn at its own size rather
 	 * than {@link IconType#poiRouteIcon}.
 	 *
-	 * @param routeTop whether to draw the anchor pin of the top of a route
+	 * @param routeTop whether to draw, in place of the route pin, what hangs under the head of
+	 *                 the anchor pin of a route top, see ic_poi_route_top
 	 */
 	public static Drawable getSlimRouteIcon(AppCompatActivity parent, ColorStateList color,
 	                                        boolean routeTop) {

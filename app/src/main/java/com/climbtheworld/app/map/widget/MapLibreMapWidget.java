@@ -162,7 +162,8 @@ public class MapLibreMapWidget {
 	private static final int MAX_CACHED_HULL_LABEL_ICONS = 300;
 	// The most pixel bytes of the pin images given to the style in one call, see addImages.
 	private static final long MAX_IMAGE_BATCH_BYTES = 4 * 1024 * 1024;
-	// The pin image of the route tops, the same for them all, see poiIconKey and poiImageId.
+	// The pin images of the route tops, which those drawn alike share, see poiIconKey and
+	// poiImageId.
 	private static final String ROUTE_TOP_ICON_KEY = "route_top|";
 	private static final float HULL_OUTLINE_WIDTH_DP = 1f;
 	// The hull polygons, which the fill layer fills and the outline layer draws the rings of.
@@ -2100,12 +2101,16 @@ public class MapLibreMapWidget {
 
 	/**
 	 * What the pin of a POI is drawn from, so that a pin is drawn again only when it changes. A
-	 * route top has a pin of its own, the same for every top: the anchor pin shows nothing of
-	 * its node or its routes, only whether it is faded.
+	 * route top has a pin of its own, which shows nothing of its node: only the grades of the
+	 * routes ending there, one slice of its head each, and whether it is faded.
 	 */
 	static String poiIconKey(DisplayableGeoNode poi) {
 		if (poi.geoNode.isRouteTop()) {
-			return ROUTE_TOP_ICON_KEY + poi.getAlpha();
+			StringBuilder grades = new StringBuilder();
+			for (int grade : RouteWay.Top.sliceGrades(poi.geoNode)) {
+				grades.append(grade).append(',');
+			}
+			return ROUTE_TOP_ICON_KEY + poi.getAlpha() + "|" + grades;
 		}
 		StringBuilder styles = new StringBuilder();
 		for (GeoNode.ClimbingStyle style : poi.geoNode.getPinStyles()) {
@@ -2124,15 +2129,16 @@ public class MapLibreMapWidget {
 
 	/**
 	 * The style image of the pin of a POI. Each POI has its own, but the route tops, which share
-	 * one for all those drawn alike: a crag's routes have as many tops as starts, so half the
-	 * pin images of a view would be copies of it.
+	 * one for all those drawn alike, as the tops of the routes of one grade: a crag's routes
+	 * have as many tops as starts, so many of the pin images of a view would be copies.
 	 *
 	 * @param iconKey what the pin is drawn from, see poiIconKey
 	 */
 	static String poiImageId(DisplayableGeoNode poi, String iconKey) {
-		String drawn = Integer.toUnsignedString(iconKey.hashCode());
-		return poi.geoNode.isRouteTop() ? "ctw-poi-top-" + drawn
-				: "ctw-poi-" + poi.geoNode.osmID + "-" + drawn;
+		// The key of a top is short, and says all of how it is drawn.
+		return poi.geoNode.isRouteTop() ? "ctw-poi-" + iconKey
+				: "ctw-poi-" + poi.geoNode.osmID + "-"
+				+ Integer.toUnsignedString(iconKey.hashCode());
 	}
 
 	/**

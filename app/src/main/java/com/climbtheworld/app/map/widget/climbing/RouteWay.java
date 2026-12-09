@@ -20,22 +20,57 @@ import java.util.function.Function;
 
 /**
  * A route mapped as a way from its bottom to its top (climbing=route), which the map and the AR
- * view draw as a line in the colour of its grade, up to the anchor pin at its top. The grade and
- * the other details of the route are on its bottom, see route_top_note, or else on the way.
+ * view draw as a line in the colour of its grade, up to the anchor pin at its top, whose head
+ * is in that colour too. The grade and the other details of the route are on its bottom, see
+ * route_top_note, or else on the way.
  */
 public final class RouteWay {
 	/**
-	 * The top of the routes ending at a node, as a POI: the anchor they share, which says nothing
-	 * of any one of them, so its pin is the same whatever they are and however many, and leaves
-	 * their grades and the rest to the routes.
+	 * The top of the routes ending at a node, as a POI: the anchor they share. Its pin tells how
+	 * many they are and of which grades, its head cut in one slice for each, see sliceGrades,
+	 * and leaves their names and the rest to the routes.
 	 */
 	public static final class Top extends RouteStandIn {
+		// The grade of each of the routes, as its pins and its line show it: that of its bottom,
+		// or else of the way; under 0 for none known.
+		private final List<Integer> grades;
+
 		Top(JSONObject jsonNodeInfo, GeoNode route) {
-			super(jsonNodeInfo, Collections.singletonList(route));
+			this(jsonNodeInfo, route, route.getLevelId(ClimbingTags.KEY_GRADE_TAG));
 		}
 
-		private Top(JSONObject jsonNodeInfo, List<GeoNode> routes) {
+		Top(JSONObject jsonNodeInfo, GeoNode route, int grade) {
+			this(jsonNodeInfo, Collections.singletonList(route), Collections.singletonList(grade));
+		}
+
+		private Top(JSONObject jsonNodeInfo, List<GeoNode> routes, List<Integer> grades) {
 			super(jsonNodeInfo, routes);
+			this.grades = Collections.unmodifiableList(grades);
+		}
+
+		/**
+		 * The slices of the head of the pin: the grade of each of the routes, the easiest first,
+		 * those of no known grade last, each under 0. The pin draws them from the top of the
+		 * head, clockwise, so tops of routes of the same grades look the same.
+		 */
+		public List<Integer> sliceGrades() {
+			List<Integer> known = new ArrayList<>();
+			List<Integer> unknown = new ArrayList<>();
+			for (int grade : grades) {
+				(grade >= 0 ? known : unknown).add(grade >= 0 ? grade : -1);
+			}
+			Collections.sort(known);
+			known.addAll(unknown);
+			return known;
+		}
+
+		/**
+		 * @return the slices of the head of the pin of the POI, see sliceGrades; none for
+		 * anything but the top of routes, such as a route_top node by itself, whose routes are
+		 * not known
+		 */
+		public static List<Integer> sliceGrades(GeoNode poi) {
+			return poi instanceof Top ? ((Top) poi).sliceGrades() : Collections.emptyList();
 		}
 
 		/**
@@ -44,12 +79,16 @@ public final class RouteWay {
 		 */
 		public Top with(Top other) {
 			List<GeoNode> merged = new ArrayList<>(routes);
-			for (GeoNode route : other.routes) {
+			List<Integer> mergedGrades = new ArrayList<>(grades);
+			for (int index = 0; index < other.routes.size(); index++) {
+				GeoNode route = other.routes.get(index);
 				if (!holds(merged, route)) {
 					merged.add(route);
+					mergedGrades.add(other.grades.get(index));
 				}
 			}
-			return merged.size() == routes.size() ? this : new Top(jsonNodeInfo, merged);
+			return merged.size() == routes.size() ? this
+					: new Top(jsonNodeInfo, merged, mergedGrades);
 		}
 
 		// A route mapped as a way and a route relation may share an ID.
@@ -133,15 +172,17 @@ public final class RouteWay {
 			path.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 		}
 		return new RouteWay(bottom, DataManager.hasPin(bottomNode),
-				toTop(nodePath.get(nodePath.size() - 1), bottom),
+				toTop(nodePath.get(nodePath.size() - 1), bottom,
+						GeoNode.getLevelId(gradeTags, ClimbingTags.KEY_GRADE_TAG)),
 				gradeColor(gradeTags), Collections.unmodifiableList(path));
 	}
 
 	/**
 	 * @param route the route the top stands for
+	 * @param grade the grade of the route, as its pins and its line show it, under 0 for none
 	 * @return the top of the route, at the node, as a route_top
 	 */
-	static Top toTop(OsmNode node, GeoNode route) throws JSONException {
+	static Top toTop(OsmNode node, GeoNode route, int grade) throws JSONException {
 		JSONObject topInfo = new JSONObject(node.jsonNodeInfo.toString());
 		JSONObject topTags = topInfo.optJSONObject(ClimbingTags.KEY_TAGS);
 		if (topTags == null) {
@@ -153,7 +194,7 @@ public final class RouteWay {
 		if (!topTags.has(ClimbingTags.KEY_SPORT)) {
 			topTags.put(ClimbingTags.KEY_SPORT, ClimbingTags.VALUE_CLIMBING);
 		}
-		return new Top(topInfo, route);
+		return new Top(topInfo, route, grade);
 	}
 
 	/**

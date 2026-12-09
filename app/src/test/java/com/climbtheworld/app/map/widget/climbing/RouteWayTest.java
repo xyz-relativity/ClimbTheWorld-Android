@@ -132,6 +132,42 @@ public class RouteWayTest {
 	}
 
 	@Test
+	public void topHasASliceForEachRouteEasiestFirst() throws JSONException {
+		OsmNode top = top();
+		int easy = GeoNode.getLevelId(new JSONObject().put("climbing:grade:uiaa", "4"),
+				ClimbingTags.KEY_GRADE_TAG);
+		int hard = GeoNode.getLevelId(new JSONObject().put("climbing:grade:uiaa", "7"),
+				ClimbingTags.KEY_GRADE_TAG);
+		assertTrue(easy >= 0 && easy < hard);
+		// The grade on the bottom, on the way, and nowhere.
+		RouteWay hardRoute = RouteWay.fromWay(way(routeWayTags(), node(3, 46.226, -73.7403,
+				new JSONObject().put("climbing", "route_bottom").put("sport", "climbing")
+						.put("name", "Hard").put("climbing:grade:uiaa", "7")), top), nodes);
+		RouteWay ungraded = RouteWay.fromWay(way(routeWayTags(), node(4, 46.226, -73.7404,
+				new JSONObject().put("climbing", "route_bottom").put("sport", "climbing")
+						.put("name", "Project")), top), nodes);
+		RouteWay easyRoute = RouteWay.fromWay(way(
+				routeWayTags().put("climbing:grade:uiaa", "4"), node(5, 46.226, -73.7405,
+						new JSONObject().put("climbing", "route_bottom")
+								.put("sport", "climbing").put("name", "Easy")), top), nodes);
+
+		assertEquals(Collections.singletonList(hard), hardRoute.top.sliceGrades());
+		assertEquals(Collections.singletonList(-1), ungraded.top.sliceGrades());
+		RouteWay.Top shared = hardRoute.top.with(ungraded.top).with(easyRoute.top);
+		assertEquals(Arrays.asList(easy, hard, -1), shared.sliceGrades());
+		assertEquals(shared.sliceGrades(), RouteWay.Top.sliceGrades(shared));
+		// However they were put together.
+		assertEquals(shared.sliceGrades(),
+				easyRoute.top.with(hardRoute.top).with(ungraded.top).sliceGrades());
+		// A route counts once.
+		assertEquals(shared.sliceGrades(), shared.with(hardRoute.top).sliceGrades());
+
+		// A route_top node by itself: its routes are not known.
+		assertTrue(RouteWay.Top.sliceGrades(new GeoNode(new JSONObject(
+				top.jsonNodeInfo.toString()))).isEmpty());
+	}
+
+	@Test
 	public void gradeOnTheWayWhenNotOnTheBottom() throws JSONException {
 		OsmNode bottom = node(1, LATITUDE, LONGITUDE, new JSONObject()
 				.put("climbing", "route_bottom").put("sport", "climbing").put("name", "Route"));

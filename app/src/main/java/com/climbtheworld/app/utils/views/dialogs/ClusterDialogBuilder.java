@@ -110,11 +110,14 @@ public class ClusterDialogBuilder {
 	}
 
 	/**
+	 * A list to pick from, over the map: as tall as its entries, up to the screen, and closed
+	 * by a tap outside it, unlike the full screen dialog of the entry picked.
+	 *
 	 * @param onZoomIn null for a list with nothing to zoom into
 	 */
 	private static void showDialog(AppCompatActivity parent, String title, Drawable icon,
 	                               List<ClusterEntry> entries, Runnable onZoomIn) {
-		AlertDialog alertDialog = DialogBuilder.getNewDialog(parent, true);
+		AlertDialog alertDialog = DialogBuilder.getNewDialog(parent);
 		alertDialog.setCancelable(true);
 		alertDialog.setCanceledOnTouchOutside(true);
 		alertDialog.setView(buildClusterDialog(parent, alertDialog.getListView(), title, icon,

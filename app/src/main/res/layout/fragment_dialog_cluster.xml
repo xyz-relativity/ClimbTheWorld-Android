@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 
+<!-- The list of a map cluster, or of the routes ending at a top, see ClusterDialogBuilder: in a
+     dialog as tall as its entries, up to the screen, where the list then scrolls. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/ItemContainer"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="1dp">
 
@@ -12,7 +14,7 @@
     <LinearLayout
         style="@style/ItemSectionContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical">
 
         <TextView
@@ -32,7 +34,7 @@
         <ListView
             android:id="@+id/listGroupItems"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="wrap_content" />
 
     </LinearLayout>
 </LinearLayout>

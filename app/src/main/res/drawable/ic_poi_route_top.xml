@@ -1,25 +1,18 @@
-<!-- Route top marker: the anchor of the routes ending there, as the head of the route pin, a
-     whole circle, on a short leg, holding two bolts chained down to a ring. It says nothing of
-     the routes themselves, so it is the same for them all. The viewport is in dp, as the route
-     pin's, and the tip is the bottom edge, which the map's icon anchor and the augmented
-     reality view put on the POI. -->
+<!-- Route top marker: the anchor of the routes ending there. This is what hangs under its head:
+     the chains from its two bolts down to a ring, and the tip under the ring. The head itself,
+     a circle cut in one slice for each route, in the colour of its grade, with the two bolts
+     on its lower edge, is drawn over it by PoiMarkerDrawable, where RouteTopPin places it. The
+     viewport is in dp, as the route pin's, and the tip is the bottom edge, which the map's
+     icon anchor and the augmented reality view put on the POI. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
-    android:height="40dp"
+    android:height="42dp"
     android:viewportWidth="24"
-    android:viewportHeight="40">
+    android:viewportHeight="42">
 
-    <!-- The leg, under the circle, which closes over where it starts. -->
+    <!-- The tip, under the ring, which closes over where it starts. -->
     <path
-        android:pathData="M10,23L10,34L12,39.5L14,34L14,23"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1"
-        android:fillColor="#ffffff"
-        android:fillAlpha="0.95"
-        android:strokeColor="#000000" />
-
-    <path
-        android:pathData="M0.5,12A11.5,11.5 0,1 1,23.5 12A11.5,11.5 0,1 1,0.5 12Z"
+        android:pathData="M10.6,33L10.6,37.6L12,41.5L13.4,37.6L13.4,33"
         android:strokeLineJoin="round"
         android:strokeWidth="1"
         android:fillColor="#ffffff"
@@ -28,20 +21,16 @@
 
     <!-- The chains, from each bolt down to the ring. -->
     <path
-        android:pathData="M7.2,7.4L12,13.6L16.8,7.4"
+        android:pathData="M5.8,22.13L10.76,29.38M18.2,22.13L13.24,29.38"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
         android:strokeWidth="1.3"
         android:strokeColor="#000000" />
 
-    <!-- The bolts. -->
-    <path
-        android:pathData="M7.2,5.6a1.8,1.8 0,1 0,0 3.6a1.8,1.8 0,1 0,0 -3.6M16.8,5.6a1.8,1.8 0,1 0,0 3.6a1.8,1.8 0,1 0,0 -3.6"
-        android:fillColor="#000000" />
-
     <!-- The ring. -->
     <path
-        android:pathData="M12,13.6a2.9,2.9 0,1 0,0 5.8a2.9,2.9 0,1 0,0 -5.8"
-        android:strokeWidth="1.4"
+        android:pathData="M9.8,31.2A2.2,2.2 0,1 1,14.2 31.2A2.2,2.2 0,1 1,9.8 31.2Z"
+        android:strokeWidth="1.3"
+        android:fillColor="#ffffff"
+        android:fillAlpha="0.95"
         android:strokeColor="#000000" />
 </vector>

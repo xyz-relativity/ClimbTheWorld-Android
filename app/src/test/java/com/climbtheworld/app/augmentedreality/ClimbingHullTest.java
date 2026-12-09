@@ -50,7 +50,7 @@ public class ClimbingHullTest {
 			longitudes[index] = LONGITUDE + corners[index][0] / METERS_PER_DEGREE_LONGITUDE;
 			latitudes[index] = LATITUDE + corners[index][1] / ClimbingHull.METERS_PER_DEGREE;
 		}
-		return new ClimbingHull(type + "|relation|" + id, type, null, latitudes, longitudes,
+		return new ClimbingHull(type.name() + "|relation|" + id, type, null, latitudes, longitudes,
 				nodeIds);
 	}
 

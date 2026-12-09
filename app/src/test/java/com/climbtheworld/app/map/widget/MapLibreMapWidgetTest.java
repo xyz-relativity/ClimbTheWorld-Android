@@ -382,9 +382,12 @@ public class MapLibreMapWidgetTest {
 		assertEquals(2, shared.routes.size());
 		assertSame(leftRoute.bottom, shared.routes.get(0));
 		assertSame(rightRoute.bottom, shared.routes.get(1));
-		// It draws as the top of one route does: the anchor, whatever the routes.
-		assertEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(leftRoute.top)),
+		// Its head has a slice for each of them, so it is not drawn as the top of one is.
+		assertNotEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(leftRoute.top)),
 				MapLibreMapWidget.poiIconKey(pois.get(top.osmID)));
+		// The tops of the routes of one grade are drawn alike, and share their image.
+		assertEquals(imageId(new DisplayableGeoNode(leftRoute.top)),
+				imageId(new DisplayableGeoNode(rightRoute.top)));
 
 		// It shows with the first of its routes to show.
 		List<ClimbingGeometryBuilder.GeometrySpec> lines = new ArrayList<>();
@@ -546,13 +549,14 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
-	public void routeTopsShareOnePinImage() throws Exception {
+	public void routeTopsDrawnAlikeShareOnePinImage() throws Exception {
 		DisplayableGeoNode top = new DisplayableGeoNode(nodeWithTags(new JSONObject()
 				.put("sport", "climbing").put("climbing", "route_top")));
 		DisplayableGeoNode otherTop = new DisplayableGeoNode(new GeoNode(new JSONObject()
 				.put("id", 2L).put("type", "node").put("lat", 46).put("lon", 25)
 				.put("tags", new JSONObject().put("sport", "climbing")
 						.put("climbing", "route_top").put("name", "Belay"))));
+		// Two tops whose routes are not known, which draw alike.
 		assertEquals(MapLibreMapWidget.poiIconKey(top), MapLibreMapWidget.poiIconKey(otherTop));
 		assertEquals(imageId(top), imageId(otherTop));
 		// A faded top is drawn apart.
