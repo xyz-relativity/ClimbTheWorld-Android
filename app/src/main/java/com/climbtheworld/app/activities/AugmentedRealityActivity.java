@@ -9,7 +9,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.hardware.SensorManager;
 import android.os.Bundle;
-import android.os.CountDownTimer;
 import android.os.SystemClock;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
@@ -37,6 +36,7 @@ import com.climbtheworld.app.augmentedreality.ArCoreFeatures;
 import com.climbtheworld.app.augmentedreality.ArViewTracking;
 import com.climbtheworld.app.augmentedreality.AugmentedRealityScene;
 import com.climbtheworld.app.augmentedreality.AugmentedRealityUtils;
+import com.climbtheworld.app.augmentedreality.CameraGlide;
 import com.climbtheworld.app.augmentedreality.CameraMinimap;
 import com.climbtheworld.app.augmentedreality.HorizonMode;
 import com.climbtheworld.app.augmentedreality.TerrainWireframe;
@@ -76,6 +76,9 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 
 	private static final String TAG = AugmentedRealityActivity.class.getSimpleName();
 	private static final int LOCATION_UPDATE_INTERVAL = 250;
+	// How often the minimap is told where the camera is on its way to a position fix, which it
+	// eases to, as when ARCore moves the camera, see CameraMinimap.
+	private static final long MINIMAP_MOVE_MS = 200;
 	private final View[] compassBazelCardinals = new View[4];
 	private final List<AlertDialog> startupDialogs = new ArrayList<>();
 	// The pins, route lines and outlines, as the camera sees them.
@@ -99,7 +102,13 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 	private FloatingActionButton horizonModeButton;
 	private Toast hudToast;
 	private Vector2d horizonSize = new Vector2d(1, 3);
-	private CountDownTimer gpsUpdateAnimationTimer;
+	// Takes the camera from one position fix to the next, see moveTo and glideCamera.
+	private final CameraGlide cameraGlide = new CameraGlide();
+	// Whether the camera is still to be moved for the last position fix told.
+	private boolean cameraMoving;
+	// The altitude as of the last position fix told.
+	private double cameraAltitude;
+	private long minimapMovedAt;
 	// Whether the view is to be drawn on the next display frame, see requestFrame.
 	private boolean framePending;
 	private final Choreographer.FrameCallback frameCallback = frameTimeNanos -> {
@@ -312,9 +321,8 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 	private void useArCore(boolean on) {
 		onArCore = on;
 		orientationManager.setTurnsCamera(!on);
-		if (on && gpsUpdateAnimationTimer != null) {
-			gpsUpdateAnimationTimer.cancel();
-		}
+		// Whoever moves the camera next starts from where it is by then.
+		stopCameraGlide();
 		if (!on) {
 			// ARCore's pose follows the screen already, which the sensors' does not.
 			Globals.virtualCamera.screenRotation =
@@ -356,6 +364,9 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 			public void run() {
 				horizonSize = new Vector2d(horizon.getLayoutParams().width,
 						horizon.getLayoutParams().height);
+				// The scene's view is sized by now, and with it the angle of view made up
+				// until the camera tells its own, see VirtualCamera.fitAngleOfView.
+				updateMapViewCone();
 			}
 		});
 	}
@@ -482,9 +493,8 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 		orientationManager.stopUpdates();
 		barometer.stop();
 		arCore.onPause();
-		if (gpsUpdateAnimationTimer != null) {
-			gpsUpdateAnimationTimer.cancel();
-		}
+		// Taken up again from where the camera is, see onResume.
+		stopCameraGlide();
 		if (framePending) {
 			framePending = false;
 			Choreographer.getInstance().removeFrameCallback(frameCallback);
@@ -534,52 +544,57 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 	}
 
 	/**
-	 * Loads what is around a location, and moves the camera there, unless ARCore moves it.
+	 * Loads what is around a location, and moves the camera there, unless ARCore moves it: frame
+	 * by frame, at a steady pace, see CameraGlide, so that the view glides along while moving
+	 * fast, as when driving, where it used to hop to each fix and stand still until the next.
 	 */
 	private void moveTo(final double pDecLatitude, final double pDecLongitude,
 	                    final double pMetersAltitude) {
-		final int animationInterval = 100;
-
 		scene.refreshAround(new Vector4d(pDecLatitude, pDecLongitude, pMetersAltitude, 0));
 		// ARCore moves the camera, see ArViewTracking.Listener.onCameraMoved.
 		if (onArCore) {
 			return;
 		}
 
-		if (gpsUpdateAnimationTimer != null) {
-			gpsUpdateAnimationTimer.cancel();
+		cameraGlide.moveTo(Globals.virtualCamera.decimalLatitude,
+				Globals.virtualCamera.decimalLongitude, pDecLatitude, pDecLongitude,
+				SystemClock.elapsedRealtime());
+		// The altitude is taken as it comes: the barometer steadies it already.
+		cameraAltitude = pMetersAltitude;
+		cameraMoving = true;
+		requestFrame();
+	}
+
+	/**
+	 * Moves the camera along its way to the last position fix told, as far as it is by now, with
+	 * the minimap and what the scene shows around it. The view is then to be drawn, which
+	 * updateView does, on every frame until the camera is there.
+	 */
+	private void glideCamera() {
+		if (!cameraMoving || onArCore) {
+			return;
 		}
+		long now = SystemClock.elapsedRealtime();
+		cameraGlide.advance(now);
+		cameraMoving = cameraGlide.isMoving();
+		Globals.virtualCamera.updatePOILocation(cameraGlide.getLatitude(),
+				cameraGlide.getLongitude(), cameraAltitude);
+		if (!cameraMoving || now - minimapMovedAt >= MINIMAP_MOVE_MS) {
+			minimapMovedAt = now;
+			mapWidget.onLocationChange(new MapCoordinate(
+					Globals.virtualCamera.decimalLatitude,
+					Globals.virtualCamera.decimalLongitude,
+					Globals.virtualCamera.elevationMeters));
+		}
+		scene.updateBoundingBox();
+	}
 
-		//Do a nice animation when moving to a new GPS position.
-		gpsUpdateAnimationTimer = new CountDownTimer(Math.min(LOCATION_UPDATE_INTERVAL,
-				animationInterval * Constants.POS_UPDATE_ANIMATION_STEPS)
-				, animationInterval) {
-			public void onTick(long millisUntilFinished) {
-				long numSteps = millisUntilFinished / animationInterval;
-				if (numSteps != 0) {
-					double xStepSize =
-							(pDecLongitude - Globals.virtualCamera.decimalLongitude) / numSteps;
-					double yStepSize =
-							(pDecLatitude - Globals.virtualCamera.decimalLatitude) / numSteps;
-
-					Globals.virtualCamera.updatePOILocation(
-							Globals.virtualCamera.decimalLatitude + yStepSize,
-							Globals.virtualCamera.decimalLongitude + xStepSize, pMetersAltitude);
-
-					mapWidget.onLocationChange(new MapCoordinate(
-							Globals.virtualCamera.decimalLatitude,
-							Globals.virtualCamera.decimalLongitude,
-							Globals.virtualCamera.elevationMeters));
-					updateBoundingBox();
-				}
-			}
-
-			public void onFinish() {
-				Globals.virtualCamera.updatePOILocation(pDecLatitude, pDecLongitude,
-						pMetersAltitude);
-				updateBoundingBox();
-			}
-		}.start();
+	/**
+	 * Leaves the camera where it is, on its way to the last position fix told or not.
+	 */
+	private void stopCameraGlide() {
+		cameraMoving = false;
+		cameraGlide.reset();
 	}
 
 	private void updateBoundingBox() {
@@ -615,6 +630,7 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 			Choreographer.getInstance().removeFrameCallback(frameCallback);
 		}
 
+		glideCamera();
 		setOrientation();
 
 		// The terrain horizon looks the terrain up even when the routes do not follow it.
@@ -622,6 +638,11 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 				scene.getEyeElevation(horizonMode == HorizonMode.TERRAIN);
 		updateHorizon(eye.onTerrain(), eye.meters());
 		scene.draw(eye);
+
+		// On its way to a position fix, the camera moves on with every frame.
+		if (cameraMoving) {
+			requestFrame();
+		}
 	}
 
 	/**
@@ -669,7 +690,7 @@ public class AugmentedRealityActivity extends MapWidgetActivity
 		terrainWireframeView.setVisibility(showTerrain ? View.VISIBLE : View.INVISIBLE);
 		if (showTerrain) {
 			terrainWireframeView.show(terrainWireframe, latitude, longitude, eyeElevation,
-					AugmentedRealityScene.EYE_HEIGHT_METERS, scene.getViewManager().getViewSize());
+					scene.getViewManager().getViewSize());
 		}
 	}
 

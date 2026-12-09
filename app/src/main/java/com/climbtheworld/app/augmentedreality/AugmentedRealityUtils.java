@@ -127,6 +127,21 @@ public class AugmentedRealityUtils {
 	}
 
 	/**
+	 * An angle of view that fits a view, as a camera's does: with the same focal length across
+	 * and up, so that nothing drawn with it is stretched either way.
+	 *
+	 * @param degLongSide the angle of view along the longer side of the view
+	 * @return the horizontal and vertical angles of view, in degrees
+	 */
+	public static Vector2d angleOfViewFitting(Vector2d viewSize, double degLongSide) {
+		double longSide = Math.max(viewSize.x, viewSize.y);
+		double tanHalfLongSide = Math.tan(Math.toRadians(degLongSide / 2));
+		return new Vector2d(
+				Math.toDegrees(2 * Math.atan(tanHalfLongSide * viewSize.x / longSide)),
+				Math.toDegrees(2 * Math.atan(tanHalfLongSide * viewSize.y / longSide)));
+	}
+
+	/**
 	 * Rotates one point around an random origin
 	 *
 	 * @param p      point to rotate

@@ -11,8 +11,10 @@ import java.util.function.Supplier;
  * projected into the AR view like the POIs, leaving out the terrain hidden behind closer terrain,
  * along with the skyline: the highest terrain each ray sees.
  * <p>
- * Elevations are sampled around a centre and kept while the observer stays close to it, so
- * following the camera only takes the projection.
+ * Elevations are sampled around a centre and kept while the observer stays close to it. The grid
+ * drawn is always around the observer: away from the centre, its elevations are read between the
+ * samples, see resample, so it follows the observer smoothly however fast they move, as when
+ * driving, and a new sampling coming in moves nothing.
  * <p>
  * A sampling reads thousands of elevations, which is too much for the frame it would hold up, so
  * it runs off the main thread, see {@link Sampler}: one at a time, while the samples before it
@@ -29,21 +31,15 @@ public class TerrainWireframe {
 	// The rings are sampled closely so the rays and the skyline follow the terrain, but drawing
 	// them all would bury the view in lines.
 	public static final int RING_LINE_STEP = 3;
-	// How far the observer can move before the terrain is sampled around them again, so the rays
-	// stay about centred on them. In between, the closest rings follow them, see VIEWPOINT_SHARE.
+	// How far the observer can move before the terrain is sampled around them again: the samples
+	// are as close together as the rings around the centre only, and further apart with the
+	// distance from it. In between, the grid is read between them, see resample.
 	private static final double RECENTRE_DISTANCE_METERS = 1;
-	// Between samplings, each ring is seen from its own viewpoint, on the way from the centre of
-	// the samples to the observer. The close rings are seen from about the centre, so they stay
-	// around the feet: seen from the observer, the point the rays meet would wander up to
-	// RECENTRE_DISTANCE_METERS away, in plain view when looking down, and jump back under them
-	// with every sampling. The far rings are seen from about the observer, so they stay on the
-	// terrain they show. Half way at this distance.
-	private static final double VIEWPOINT_HALFWAY_METERS = 5;
-	// Up to this far from the centre of the samples, each ring's viewpoint stays closer to the
-	// centre than the ring is, so every sample is ahead of it along its ray, see project. Past
-	// it, as after the observer moved on while the view was hidden or paused, the samples
-	// cannot be drawn for them any more, and go, see update.
-	static final double MAX_VIEWPOINT_DISTANCE_METERS = 2 * VIEWPOINT_HALFWAY_METERS;
+	// Up to this far from the centre of the samples, as when a sampling takes a while at the
+	// speed of a car, the samples around the observer are still about as close together as the
+	// elevations of the terrain model. Past it, as after the observer moved on while the view
+	// was hidden or paused, the samples are not drawn for them any more, and go, see update.
+	static final double MAX_CENTRE_DISTANCE_METERS = 30;
 	// The terrain is sampled again once more of it loaded, this long after the last sampling at
 	// the soonest, as its tiles come in one after the other.
 	static final long TERRAIN_RESAMPLE_DELAY_MS = 1000;
@@ -62,8 +58,7 @@ public class TerrainWireframe {
 	private static final double[] RAY_SIN = new double[RAY_COUNT];
 	private static final double[] RAY_COS = new double[RAY_COUNT];
 	private static final double[] CURVATURE_DROP = new double[RING_COUNT];
-	// Per ring, how far along the way from the centre to the observer it is seen from.
-	private static final double[] VIEWPOINT_SHARE = new double[RING_COUNT];
+	private static final double LOG_RING_GROWTH = Math.log(RING_GROWTH);
 
 	static {
 		for (int ray = 0; ray < RAY_COUNT; ray++) {
@@ -75,8 +70,6 @@ public class TerrainWireframe {
 			double distance = RING_DISTANCES[ring];
 			CURVATURE_DROP[ring] = (1 - REFRACTION) * distance * distance
 					/ (2 * GeoUtils.EARTH_RADIUS_M);
-			VIEWPOINT_SHARE[ring] = distance * distance
-					/ (distance * distance + VIEWPOINT_HALFWAY_METERS * VIEWPOINT_HALFWAY_METERS);
 		}
 	}
 
@@ -90,6 +83,14 @@ public class TerrainWireframe {
 	// elevations once the sampling is back, and they become the spare ones: the samples on
 	// display are never half written, and no sampling allocates its own.
 	private float[] spareElevations = new float[RAY_COUNT * RING_COUNT];
+	// The elevations of the grid around the observer, read between the samples, see resample,
+	// with where the observer was from the centre then, and which samples they were read from.
+	private final float[] observerElevations = new float[RAY_COUNT * RING_COUNT];
+	private double resampledEast = Double.NaN;
+	private double resampledNorth = Double.NaN;
+	private int resampledSamples = -1;
+	// Counts the changes of the samples on display.
+	private int samplesVersion;
 	private final float[] screenX = new float[RAY_COUNT * RING_COUNT];
 	private final float[] screenY = new float[RAY_COUNT * RING_COUNT];
 	private final boolean[] drawable = new boolean[RAY_COUNT * RING_COUNT];
@@ -160,7 +161,7 @@ public class TerrainWireframe {
 	 * once more of the terrain loaded, and now and then while some of it is missing, see
 	 * MISSING_RETRY_DELAY_MS. The samples before stay on display until the sampling is back,
 	 * which onSampled tells, unless they are too far from the observer to be drawn for them, see
-	 * MAX_VIEWPOINT_DISTANCE_METERS. While a sampling is under way, none starts: the update
+	 * MAX_CENTRE_DISTANCE_METERS. While a sampling is under way, none starts: the update
 	 * waits for it to be back, and the terrain is then sampled again if the observer and the
 	 * terrain, as of the last update, still call for it.
 	 *
@@ -173,7 +174,7 @@ public class TerrainWireframe {
 			return false;
 		}
 		if (isSampled()
-				&& metersFromCentre(latitude, longitude) >= MAX_VIEWPOINT_DISTANCE_METERS) {
+				&& metersFromCentre(latitude, longitude) >= MAX_CENTRE_DISTANCE_METERS) {
 			forget();
 		}
 		observerLatitude = latitude;
@@ -229,6 +230,7 @@ public class TerrainWireframe {
 		centreLongitude = Double.NaN;
 		centreElevation = Double.NaN;
 		Arrays.fill(elevations, Float.NaN);
+		samplesVersion++;
 	}
 
 	/**
@@ -268,6 +270,7 @@ public class TerrainWireframe {
 			centreLatitude = sampling.latitude;
 			centreLongitude = sampling.longitude;
 			centreElevation = sampling.centreElevation;
+			samplesVersion++;
 			complete = sampling.complete;
 			// As of when the snapshot was taken, which is how old the elevations are.
 			sampledAtMillis = sampling.startedAtMillis;
@@ -296,14 +299,95 @@ public class TerrainWireframe {
 	}
 
 	/**
-	 * Projects the samples into the AR view the way {@link AugmentedRealityUtils#getXYPosition}
-	 * projects the POIs, leaving the roll to the caller. The results are read with
-	 * {@link #isDrawable}, {@link #getScreenX}, {@link #getScreenY}, {@link #isEmerging} and
-	 * {@link #getSkyline}.
+	 * Reads the elevations of the grid around the observer between the samples, which are on the
+	 * same grid around the centre: each from the four samples around it, by how close it is to
+	 * them. So the grid stays under the observer, its rays meeting at their feet, and on the
+	 * terrain it shows, wherever the samples are centred.
+	 *
+	 * @param observerEast  how far east of the centre the observer is, in meters
+	 * @param observerNorth how far north of the centre the observer is, in meters
+	 * @return the elevations per sample of the grid around the observer
+	 */
+	private float[] resample(double observerEast, double observerNorth) {
+		if (observerEast == 0 && observerNorth == 0) {
+			return elevations;
+		}
+		if (observerEast != resampledEast || observerNorth != resampledNorth
+				|| samplesVersion != resampledSamples) {
+			resampledEast = observerEast;
+			resampledNorth = observerNorth;
+			resampledSamples = samplesVersion;
+			for (int ray = 0; ray < RAY_COUNT; ray++) {
+				for (int ring = 0; ring < RING_COUNT; ring++) {
+					observerElevations[sampleIndex(ray, ring)] = (float) elevationAt(
+							observerEast + RING_DISTANCES[ring] * RAY_SIN[ray],
+							observerNorth + RING_DISTANCES[ring] * RAY_COS[ray]);
+				}
+			}
+		}
+		return observerElevations;
+	}
+
+	/**
+	 * @return the elevation the samples give that far east and north of their centre, NaN where
+	 * unknown
+	 */
+	private double elevationAt(double east, double north) {
+		double distance = Math.sqrt(east * east + north * north);
+		double rayPosition = Math.atan2(east, north) * RAY_COUNT / (2 * Math.PI);
+		if (rayPosition < 0) {
+			rayPosition += RAY_COUNT;
+		}
+		int ray = (int) rayPosition % RAY_COUNT;
+		int nextRay = (ray + 1) % RAY_COUNT;
+		double rayShare = rayPosition - (int) rayPosition;
+
+		if (distance <= FIRST_RING_METERS) {
+			// Inside the first ring, towards the centre.
+			double onRing = between(elevations[sampleIndex(ray, 0)],
+					elevations[sampleIndex(nextRay, 0)], rayShare);
+			return between(centreElevation, onRing, distance / FIRST_RING_METERS);
+		}
+		// Past the last ring, its elevations go on: that is kilometers out, and no further past
+		// it than the observer is from the centre.
+		int ring = Math.min(
+				(int) (Math.log(distance / FIRST_RING_METERS) / LOG_RING_GROWTH), RING_COUNT - 1);
+		double onRing = between(elevations[sampleIndex(ray, ring)],
+				elevations[sampleIndex(nextRay, ring)], rayShare);
+		if (ring == RING_COUNT - 1) {
+			return onRing;
+		}
+		double onNextRing = between(elevations[sampleIndex(ray, ring + 1)],
+				elevations[sampleIndex(nextRay, ring + 1)], rayShare);
+		return between(onRing, onNextRing, (distance - RING_DISTANCES[ring])
+				/ (RING_DISTANCES[ring + 1] - RING_DISTANCES[ring]));
+	}
+
+	/**
+	 * @param share how far from the first to the second, from 0 to 1
+	 * @return the elevation between the two. Where one is unknown, the closer of the two, so the
+	 * terrain known ends half way to what is not.
+	 */
+	private static double between(double from, double to, double share) {
+		if (share <= 0) {
+			return from;
+		}
+		if (share >= 1) {
+			return to;
+		}
+		if (Double.isNaN(from) || Double.isNaN(to)) {
+			return share < 0.5 ? from : to;
+		}
+		return from + share * (to - from);
+	}
+
+	/**
+	 * Projects the grid around the observer into the AR view the way
+	 * {@link AugmentedRealityUtils#getXYPosition} projects the POIs, leaving the roll to the
+	 * caller. The results are read with {@link #isDrawable}, {@link #getScreenX},
+	 * {@link #getScreenY}, {@link #isEmerging} and {@link #getSkyline}.
 	 *
 	 * @param eyeElevation elevation of the observer's eye above sea level, in meters
-	 * @param eyeHeight    height of the observer's eye above the ground, which the viewpoints
-	 *                     between the centre and the observer keep, see VIEWPOINT_SHARE
 	 * @param azimuthDeg   compass azimuth of the camera axis
 	 * @param pitchDeg     angle of the camera axis above the horizontal
 	 * @param focalX       horizontal distance in pixel between the projection centre and the view
@@ -311,14 +395,12 @@ public class TerrainWireframe {
 	 * @param centreX      horizontal position of the view centre
 	 * @param centreY      vertical position of the view centre
 	 */
-	public void project(double latitude, double longitude, double eyeElevation, double eyeHeight,
+	public void project(double latitude, double longitude, double eyeElevation,
 	                    double azimuthDeg, double pitchDeg, double focalX, double focalY,
 	                    double centreX, double centreY) {
-		double observerEast = eastOfCentre(longitude);
-		double observerNorth = northOfCentre(latitude);
-		// How much higher the ground is under the observer than at the centre.
-		double groundRise = Double.isNaN(centreElevation)
-				? 0 : eyeElevation - eyeHeight - centreElevation;
+		// All unknown before the first sampling, wherever the observer is.
+		float[] seen = isSampled()
+				? resample(eastOfCentre(longitude), northOfCentre(latitude)) : elevations;
 		sinAzimuth = Math.sin(Math.toRadians(azimuthDeg));
 		cosAzimuth = Math.cos(Math.toRadians(azimuthDeg));
 		sinPitch = Math.sin(Math.toRadians(pitchDeg));
@@ -341,20 +423,16 @@ public class TerrainWireframe {
 				int index = sampleIndex(ray, ring);
 				drawable[index] = false;
 				emergeX[index] = Float.NaN;
-				if (Float.isNaN(elevations[index])) {
+				if (Float.isNaN(seen[index])) {
 					previousHidden = false;
 					continue;
 				}
 
-				// Relative to the eye at the viewpoint of the ring, in meters. The viewpoint stays
-				// close enough to the centre for every sample to be ahead of it along its ray,
-				// see MAX_VIEWPOINT_DISTANCE_METERS.
-				double share = VIEWPOINT_SHARE[ring];
-				double east = RING_DISTANCES[ring] * RAY_SIN[ray] - share * observerEast;
-				double north = RING_DISTANCES[ring] * RAY_COS[ray] - share * observerNorth;
-				double up = elevations[index] - CURVATURE_DROP[ring] - eyeElevation
-						+ (1 - share) * groundRise;
-				double horizontal = Math.sqrt(east * east + north * north);
+				// Relative to the eye, in meters.
+				double horizontal = RING_DISTANCES[ring];
+				double east = horizontal * RAY_SIN[ray];
+				double north = horizontal * RAY_COS[ray];
+				double up = seen[index] - CURVATURE_DROP[ring] - eyeElevation;
 
 				// Walking out along the ray, terrain is hidden by any closer terrain seen higher.
 				double slope = up / horizontal;
