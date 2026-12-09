@@ -42,7 +42,6 @@ public class TerrainWireframeView extends View {
 	private double latitude;
 	private double longitude;
 	private double eyeElevation;
-	private double eyeHeight;
 	private Vector2d viewSize;
 
 	public TerrainWireframeView(Context context, AttributeSet attrs) {
@@ -98,16 +97,14 @@ public class TerrainWireframeView extends View {
 	 * @param latitude     position the wireframe was last updated for
 	 * @param longitude    position the wireframe was last updated for
 	 * @param eyeElevation elevation of the observer's eye above sea level, in meters
-	 * @param eyeHeight    height of the observer's eye above the ground, in meters
 	 * @param viewSize     size in pixel of the camera view, which the angle of view spans
 	 */
 	public void show(TerrainWireframe wireframe, double latitude, double longitude,
-	                 double eyeElevation, double eyeHeight, Vector2d viewSize) {
+	                 double eyeElevation, Vector2d viewSize) {
 		this.wireframe = wireframe;
 		this.latitude = latitude;
 		this.longitude = longitude;
 		this.eyeElevation = eyeElevation;
-		this.eyeHeight = eyeHeight;
 		this.viewSize = viewSize;
 		invalidate();
 	}
@@ -120,8 +117,7 @@ public class TerrainWireframeView extends View {
 		}
 
 		VirtualCamera camera = Globals.virtualCamera;
-		wireframe.project(latitude, longitude, eyeElevation, eyeHeight, camera.degAzimuth,
-				-camera.degPitch,
+		wireframe.project(latitude, longitude, eyeElevation, camera.degAzimuth, -camera.degPitch,
 				AugmentedRealityUtils.focalLength(camera.angleOfViewDeg.x, viewSize.x),
 				AugmentedRealityUtils.focalLength(camera.angleOfViewDeg.y, viewSize.y),
 				getWidth() / 2.0, getHeight() / 2.0);

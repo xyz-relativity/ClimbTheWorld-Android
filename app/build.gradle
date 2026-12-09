@@ -123,7 +123,7 @@ dependencies {
     // The A.R. view's tracking and the A.R. placement in the node editor, in the nonFoss build
     // only. Optional at runtime: it needs Google Play Services for AR, which is not free software
     // and not on every phone; see src/nonFoss/AndroidManifest.xml.
-    nonFossImplementation 'com.google.ar:core:1.57.0'
+    nonFossImplementation 'com.google.ar:core:1.58.0'
 
     //database
     implementation 'androidx.room:room-runtime:2.8.5'

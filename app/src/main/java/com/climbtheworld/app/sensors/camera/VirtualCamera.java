@@ -16,6 +16,7 @@ import androidx.camera.core.Preview;
 import androidx.camera.core.ResolutionInfo;
 import androidx.camera.view.PreviewView;
 
+import com.climbtheworld.app.augmentedreality.AugmentedRealityUtils;
 import com.climbtheworld.app.augmentedreality.placement.AlignedElevations;
 import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.sensors.location.ILocationListener;
@@ -32,7 +33,13 @@ public class VirtualCamera extends GeoNode implements ILocationListener, IOrient
 	public double degAzimuth = 0;
 	public double degPitch = 0;
 	public double degRoll = 0;
+	// What the longer side of the view is taken to show until the camera's angle of view is
+	// known: about what a phone's main camera does.
+	private static final double PLACEHOLDER_LONG_SIDE_DEG = 70;
 	public Vector2d angleOfViewDeg = new Vector2d(70.0f, 60.0f);
+	// The angle of view made up until the camera's is known, see fitAngleOfView: while it is
+	// the one in use, the camera's is not known yet.
+	private Vector2d placeholderAngleOfView = angleOfViewDeg;
 	public double screenRotation = 0;
 	// What aligning on mapped routes tells of the elevations, see AlignedElevations: the eye's,
 	// better than the terrain model or the altitude, and how the model is off around the routes;
@@ -72,6 +79,23 @@ public class VirtualCamera extends GeoNode implements ILocationListener, IOrient
 		degAzimuth = event.camera.x;
 		degPitch = event.camera.y;
 		degRoll = event.camera.z;
+	}
+
+	/**
+	 * Until the camera's angle of view is known, which takes a second after the camera starts,
+	 * see computeViewAngles, makes one up that fits the view. A fixed one fits no view: on a
+	 * tall screen it stretched all that was drawn upwards, so the ring of terrain around the
+	 * feet was an ellipse, then snapped to a circle.
+	 *
+	 * @param viewSize size in pixel of the view the angle of view spans
+	 */
+	public void fitAngleOfView(Vector2d viewSize) {
+		if (angleOfViewDeg != placeholderAngleOfView || viewSize.x <= 0 || viewSize.y <= 0) {
+			return;
+		}
+		placeholderAngleOfView =
+				AugmentedRealityUtils.angleOfViewFitting(viewSize, PLACEHOLDER_LONG_SIDE_DEG);
+		angleOfViewDeg = placeholderAngleOfView;
 	}
 
 	/**

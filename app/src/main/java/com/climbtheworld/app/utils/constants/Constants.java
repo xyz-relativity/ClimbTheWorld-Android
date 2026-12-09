@@ -14,7 +14,6 @@ public interface Constants {
 	/** Only covers opening the connection, before the query is sent. */
 	long HTTP_CONNECT_TIMEOUT_SECONDS = 30;
 
-	int POS_UPDATE_ANIMATION_STEPS = 10;
 	OSM_API DEFAULT_API = OSM_API.OSM_0_6_API;
 	//OpenStreetMaps Overpass:
 	String[] OVERPASS_API = {

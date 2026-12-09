@@ -95,6 +95,8 @@ public class AugmentedRealityViewManager {
 	public void postInit() {
 		View view = (View) container.getParent();
 		viewSize = new Vector2d(view.getWidth(), view.getHeight());
+		// Until the camera tells its angle of view, one that fits the view.
+		camera.fitAngleOfView(viewSize);
 
 		// The container is rotated to follow the device roll, so it is grown into a square as
 		// wide as the view diagonal and centred on the view, to keep covering it at any angle.

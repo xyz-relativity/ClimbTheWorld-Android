@@ -61,7 +61,7 @@ public class TerrainWireframeTest {
 
 	private static void project(TerrainWireframe wireframe, double latitude, double eyeElevation,
 	                            double azimuthDeg, double pitchDeg) {
-		wireframe.project(latitude, LONGITUDE, eyeElevation, EYE_HEIGHT, azimuthDeg, pitchDeg,
+		wireframe.project(latitude, LONGITUDE, eyeElevation, azimuthDeg, pitchDeg,
 				AugmentedRealityUtils.focalLength(ANGLE_OF_VIEW.x, VIEW_SIZE.x),
 				AugmentedRealityUtils.focalLength(ANGLE_OF_VIEW.y, VIEW_SIZE.y),
 				CONTAINER_SIZE.x / 2, CONTAINER_SIZE.y / 2);
@@ -216,22 +216,150 @@ public class TerrainWireframeTest {
 		assertFalse("Ridge seen from the start", wireframe.isEmerging(ridge));
 	}
 
-	@Test
-	public void farTerrainStaysPutBetweenSamplings() {
-		TerrainWireframe wireframe = sampledOnTheSpot((latitude, longitude, distance) -> 100);
-		wireframe.update(LATITUDE, LONGITUDE, 0, 0);
-		// Sixty centimeters north, which is not enough to sample the terrain again.
-		double latitude = LATITUDE + 0.6 / METERS_PER_DEGREE;
-		assertFalse(wireframe.update(latitude, LONGITUDE, 0, 0));
-		project(wireframe, latitude, 101.5, 0, 0);
+	/** Hills by where they are, whatever the terrain is sampled around. */
+	private static double hills(double latitude, double longitude) {
+		double north = (latitude - LATITUDE) * METERS_PER_DEGREE;
+		double east = (longitude - LONGITUDE) * METERS_PER_DEGREE
+				* Math.cos(Math.toRadians(LATITUDE));
+		return 100 + 30 * Math.sin(north / 400) + 0.1 * east;
+	}
 
-		int ring = firstRingBeyond(100);
-		double distance = RING_DISTANCES[ring];
-		Vector4d expected = AugmentedRealityUtils.getXYPosition(0,
-				GeoUtils.calculateElevationAngle(101.5, 100 - curvatureDrop(distance),
-						distance - 0.6), 0, 0, 0, new Vector2d(0, 0), ANGLE_OF_VIEW, VIEW_SIZE,
-				CONTAINER_SIZE);
-		assertEquals(expected.y, wireframe.getScreenY(sampleIndex(0, ring)), 0.05);
+	/**
+	 * Asserts the samples ahead are drawn where the hills are, on the grid around the observer:
+	 * each ray from their feet, each ring at its distance from them.
+	 *
+	 * @param tolerance in pixel
+	 */
+	private static void assertDrawnOnTheHillsAround(TerrainWireframe wireframe, double latitude,
+	                                                double tolerance) {
+		double eyeElevation = hills(latitude, LONGITUDE) + EYE_HEIGHT;
+		project(wireframe, latitude, eyeElevation, 0, 0);
+		double metersPerDegreeLongitude = METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude));
+		int compared = 0;
+		for (int ray = -RAY_COUNT / 8; ray <= RAY_COUNT / 8; ray++) {
+			int gridRay = (ray + RAY_COUNT) % RAY_COUNT;
+			double azimuth = 360.0 * ray / RAY_COUNT;
+			// Past the feet, which are out of the view.
+			for (int ring = firstRingBeyond(3); RING_DISTANCES[ring] < 600; ring++) {
+				double distance = RING_DISTANCES[ring];
+				double ground = hills(
+						latitude + distance * Math.cos(Math.toRadians(azimuth))
+								/ METERS_PER_DEGREE,
+						LONGITUDE + distance * Math.sin(Math.toRadians(azimuth))
+								/ metersPerDegreeLongitude);
+				Vector4d expected = AugmentedRealityUtils.getXYPosition(azimuth,
+						GeoUtils.calculateElevationAngle(eyeElevation,
+								ground - curvatureDrop(distance), distance), 0, 0, 0,
+						new Vector2d(0, 0), ANGLE_OF_VIEW, VIEW_SIZE, CONTAINER_SIZE);
+				int index = sampleIndex(gridRay, ring);
+				String sample = "ray " + ray + ", ring " + ring;
+				// Further on, some hills hide behind others.
+				if (distance < 100) {
+					assertTrue(sample + " drawn", wireframe.isDrawable(index));
+				} else if (!wireframe.isDrawable(index)) {
+					continue;
+				}
+				compared++;
+				assertEquals("x of " + sample, expected.x, wireframe.getScreenX(index), tolerance);
+				assertEquals("y of " + sample, expected.y, wireframe.getScreenY(index), tolerance);
+			}
+		}
+		assertTrue("Most of the samples ahead compared: " + compared, compared > 1500);
+	}
+
+	@Test
+	public void theGridFollowsTheObserverOverTheTerrainBetweenSamplings() {
+		TerrainWireframe wireframe =
+				sampledOnTheSpot((latitude, longitude, distance) -> hills(latitude, longitude));
+		wireframe.update(LATITUDE, LONGITUDE, 0, 0);
+		assertDrawnOnTheHillsAround(wireframe, LATITUDE, 0.05);
+
+		// Sixty centimeters north, which is not enough to sample the terrain again.
+		assertFalse(wireframe.update(north(0.6), LONGITUDE, 0, 0));
+		assertDrawnOnTheHillsAround(wireframe, north(0.6), 0.5);
+	}
+
+	@Test
+	public void theGridFollowsAFastObserverWhileASamplingIsUnderWay() {
+		TerrainWireframe wireframe = new TerrainWireframe(
+				() -> snapshot((latitude, longitude, distance) -> hills(latitude, longitude), null),
+				samplings, () -> {
+				});
+		wireframe.update(LATITUDE, LONGITUDE, 0, 0);
+		samplings.finish();
+
+		// Driving north, half a meter a frame, with the sampling started after the first meter
+		// still under way: the samples stay around where the drive started.
+		for (double meters = 0.5; meters <= 20; meters += 0.5) {
+			wireframe.update(north(meters), LONGITUDE, 0, 0);
+			assertTrue(wireframe.isSampled());
+			assertDrawnOnTheHillsAround(wireframe, north(meters), 0.5);
+		}
+		assertEquals("One sampling, still under way", 1, samplings.count());
+	}
+
+	@Test
+	public void aSamplingComingInMovesNothing() {
+		TerrainWireframe wireframe = new TerrainWireframe(
+				() -> snapshot((latitude, longitude, distance) -> hills(latitude, longitude), null),
+				samplings, () -> {
+				});
+		wireframe.update(LATITUDE, LONGITUDE, 0, 0);
+		samplings.finish();
+		// Sampled again around 4 meters on, which is back once the observer is 9 meters on.
+		assertTrue(wireframe.update(north(4), LONGITUDE, 0, 0));
+		assertFalse(wireframe.update(north(9), LONGITUDE, 0, 0));
+		double eyeElevation = hills(north(9), LONGITUDE) + EYE_HEIGHT;
+		project(wireframe, north(9), eyeElevation, 0, -20);
+		float[] x = new float[RAY_COUNT * RING_COUNT];
+		float[] y = new float[RAY_COUNT * RING_COUNT];
+		boolean[] drawn = new boolean[RAY_COUNT * RING_COUNT];
+		for (int index = 0; index < drawn.length; index++) {
+			drawn[index] = wireframe.isDrawable(index);
+			x[index] = wireframe.getScreenX(index);
+			y[index] = wireframe.getScreenY(index);
+		}
+
+		// Around 4 meters on, then around the observer.
+		for (int sampling = 0; sampling < 2; sampling++) {
+			samplings.finish();
+			project(wireframe, north(9), eyeElevation, 0, -20);
+			int compared = 0;
+			for (int index = 0; index < drawn.length; index++) {
+				// In the view, but where the hills only just hide each other.
+				if (!drawn[index] || !wireframe.isDrawable(index)
+						|| x[index] < 0 || x[index] > CONTAINER_SIZE.x
+						|| y[index] < 0 || y[index] > CONTAINER_SIZE.y) {
+					continue;
+				}
+				compared++;
+				assertEquals("x of sample " + index, x[index], wireframe.getScreenX(index), 0.5);
+				assertEquals("y of sample " + index, y[index], wireframe.getScreenY(index), 0.5);
+			}
+			assertTrue("Most of the view compared: " + compared, compared > 1500);
+		}
+		assertEquals(0, samplings.count());
+	}
+
+	@Test
+	public void unknownTerrainStaysUnknownAroundAMovingObserver() {
+		// Loaded up to a kilometer north of where the observer starts.
+		TerrainWireframe wireframe = sampledOnTheSpot((latitude, longitude, distance) ->
+				(latitude - LATITUDE) * METERS_PER_DEGREE < 1000 ? 100 : Double.NaN);
+		wireframe.update(LATITUDE, LONGITUDE, 0, 0);
+		assertFalse(wireframe.update(north(0.9), LONGITUDE, 0, 0));
+		project(wireframe, north(0.9), 101.5, 0, 0);
+
+		for (int ring = 0; ring < RING_COUNT; ring++) {
+			double distance = RING_DISTANCES[ring];
+			// The samples are a tenth of their distance apart: unknown from half way to the next.
+			if (distance < 900) {
+				assertTrue("Ring " + ring + " known", wireframe.isDrawable(sampleIndex(0, ring)));
+			} else if (distance > 1100) {
+				assertFalse("Ring " + ring + " unknown",
+						wireframe.isDrawable(sampleIndex(0, ring)));
+			}
+		}
 	}
 
 	@Test
@@ -587,19 +715,19 @@ public class TerrainWireframeTest {
 		background.update(LATITUDE, LONGITUDE, 1, 0);
 		samplings.finish();
 
-		// A few meters on, as between two samplings when moving fast, they stay on display.
-		assertTrue(background.update(north(5), LONGITUDE, 1, 1000));
+		// Meters on, as between two samplings when moving fast, they stay on display.
+		assertTrue(background.update(north(25), LONGITUDE, 1, 1000));
 		assertTrue(background.isSampled());
 		samplings.finish();
 
 		// The observer moved on while the view was hidden or paused: the samples from back
 		// there go, and nothing is drawn until the terrain is sampled around them.
-		assertTrue(background.update(north(55), LONGITUDE, 1, 60_000));
+		assertTrue(background.update(north(75), LONGITUDE, 1, 60_000));
 		assertFalse(background.isSampled());
 		assertNothingDrawn();
 		samplings.finish();
 		assertTrue(background.isSampled());
-		assertEquals(north(55), centreLatitudes.get(2), 0);
+		assertEquals(north(75), centreLatitudes.get(2), 0);
 	}
 
 	@Test
