@@ -1,0 +1,27 @@
+<!-- The icon in the head of the pin of a route top, the anchor of the routes ending there: its
+     two bolts, chained down to a ring. PoiMarkerDrawable draws it over the head of the pin,
+     which RouteTopPin places in the middle of this viewport, in dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- The chains, from each bolt down to the ring. -->
+    <path
+        android:pathData="M6.6,7.6L10.67,13.32M17.4,7.6L13.33,13.32"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.3"
+        android:strokeColor="#000000" />
+
+    <!-- The ring. -->
+    <path
+        android:pathData="M9.7,15.2A2.3,2.3 0,1 1,14.3 15.2A2.3,2.3 0,1 1,9.7 15.2Z"
+        android:strokeWidth="1.3"
+        android:strokeColor="#000000" />
+
+    <!-- The bolts. -->
+    <path
+        android:pathData="M5,7.6A1.6,1.6 0,1 1,8.2 7.6A1.6,1.6 0,1 1,5 7.6ZM15.8,7.6A1.6,1.6 0,1 1,19 7.6A1.6,1.6 0,1 1,15.8 7.6Z"
+        android:fillColor="#000000" />
+</vector>

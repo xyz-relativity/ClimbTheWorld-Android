@@ -2179,13 +2179,13 @@ public class MapLibreMapWidget {
 	/**
 	 * What the pin of a POI is drawn from, so that a pin is drawn again only when it changes. A
 	 * route top has a pin of its own, which shows nothing of its node: only the grades of the
-	 * routes ending there, one slice of its head each, whether it is the anchor between two
-	 * pitches, which has another pin under the same head, and whether it is faded.
+	 * routes ending there, one cell of its body each, whether it is the anchor between two
+	 * pitches, which has another icon in its head, and whether it is faded.
 	 */
 	static String poiIconKey(DisplayableGeoNode poi) {
 		if (poi.geoNode.isRouteTop()) {
 			StringBuilder grades = new StringBuilder();
-			for (int grade : RouteWay.Top.sliceGrades(poi.geoNode)) {
+			for (int grade : RouteWay.Top.cellGrades(poi.geoNode)) {
 				grades.append(grade).append(',');
 			}
 			return ROUTE_TOP_ICON_KEY + poi.getAlpha() + "|" + grades

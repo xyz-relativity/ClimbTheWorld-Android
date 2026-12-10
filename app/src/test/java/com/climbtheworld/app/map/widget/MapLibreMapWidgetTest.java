@@ -485,7 +485,7 @@ public class MapLibreMapWidgetTest {
 		assertEquals(2, ((RouteRelation.Pitch) anchor.routes.get(0)).number);
 		// It is drawn as an anchor on the way up, and not as the top of a route of its grade.
 		RouteWay.Top topOfTheSame = RouteWay.fromWay(routeWay(start, nodes.get(12L)), nodes).top;
-		assertEquals(anchor.sliceGrades(), topOfTheSame.sliceGrades());
+		assertEquals(anchor.cellGrades(), topOfTheSame.cellGrades());
 		assertNotEquals(MapLibreMapWidget.poiIconKey(new DisplayableGeoNode(topOfTheSame)),
 				MapLibreMapWidget.poiIconKey(pois.get(12L)));
 		// The pins of the route were left as they are.

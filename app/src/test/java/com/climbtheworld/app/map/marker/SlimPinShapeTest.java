@@ -29,12 +29,6 @@ public class SlimPinShapeTest {
 	}
 
 	@Test
-	public void routeTopPinTipIsTheBottomCentre() throws Exception {
-		assertTipIsTheBottomCentre("ic_poi_route_top.xml");
-		assertTipIsTheBottomCentre("ic_poi_pitch_anchor.xml");
-	}
-
-	@Test
 	public void routePinViewportIsInDp() throws Exception {
 		// PoiMarkerDrawable places the grade, name and style icon in dp on this viewport.
 		Element vector = loadVector("ic_poi_route.xml");
@@ -100,7 +94,7 @@ public class SlimPinShapeTest {
 	 * The end point of each segment of a path made of absolute moves, lines and arcs, which is
 	 * how the pin outlines are written.
 	 */
-	private static List<float[]> pathPoints(String pathData) {
+	static List<float[]> pathPoints(String pathData) {
 		List<String> tokens = new ArrayList<>();
 		Matcher matcher = PATH_TOKEN.matcher(pathData);
 		while (matcher.find()) {
