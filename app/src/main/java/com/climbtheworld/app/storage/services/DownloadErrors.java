@@ -5,6 +5,7 @@ import android.util.MalformedJsonException;
 
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.storage.offline.importer.DownloadsDisabledException;
+import com.climbtheworld.app.storage.offline.importer.OverpassErrorResponseException;
 import com.climbtheworld.app.storage.offline.importer.OverpassHttpException;
 import com.climbtheworld.app.storage.offline.importer.OverpassServerException;
 
@@ -39,8 +40,9 @@ final class DownloadErrors {
 		}
 		// JsonReader reports unexpected tokens as IllegalStateException and malformed input as an
 		// IOException subclass, so both are checked before treating IOException as a network
-		// fault.
-		if (failure instanceof MalformedJsonException || failure instanceof JSONException
+		// fault, as is an answer that is an error rather than the data.
+		if (failure instanceof OverpassErrorResponseException
+				|| failure instanceof MalformedJsonException || failure instanceof JSONException
 				|| failure instanceof IllegalStateException ||
 				failure instanceof NumberFormatException) {
 			return context.getString(R.string.download_error_invalid_response);

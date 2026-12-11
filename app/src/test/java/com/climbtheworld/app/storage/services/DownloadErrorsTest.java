@@ -7,6 +7,7 @@ import android.util.MalformedJsonException;
 
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.storage.offline.importer.DownloadsDisabledException;
+import com.climbtheworld.app.storage.offline.importer.OverpassErrorResponseException;
 import com.climbtheworld.app.storage.offline.importer.OverpassHttpException;
 import com.climbtheworld.app.storage.offline.importer.OverpassServerException;
 
@@ -29,6 +30,8 @@ public class DownloadErrorsTest {
 				new OverpassServerException("runtime error: Query timed out"));
 		assertReason(R.string.download_error_server_busy, new OverpassHttpException(429, "Too Many Requests"));
 		assertReason(R.string.download_error_server_busy, new OverpassHttpException(504, "Gateway Timeout"));
+		assertReason(R.string.download_error_invalid_response,
+				new OverpassErrorResponseException("Overpass returned an error"));
 		assertReason(R.string.download_error_invalid_response, new MalformedJsonException("bad"));
 		assertReason(R.string.download_error_invalid_response, new JSONException("bad"));
 		assertReason(R.string.download_error_invalid_response, new IllegalStateException("bad"));

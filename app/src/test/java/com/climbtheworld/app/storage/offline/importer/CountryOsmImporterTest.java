@@ -96,6 +96,35 @@ public class CountryOsmImporterTest {
 	}
 
 	@Test
+	public void errorAnswerKeepsExistingCountryData() throws Exception {
+		importer.importResponse(new StringReader("{\"elements\":["
+				+ "{\"type\":\"node\",\"id\":42,\"lat\":45.0,\"lon\":-75.0,\"tags\":{\"climbing\":\"route_bottom\",\"name\":\"Wall\"}},"
+				+ "{\"type\":\"node\",\"id\":43,\"lat\":45.1,\"lon\":-75.1,\"tags\":{\"climbing\":\"crag\",\"name\":\"Crag\"}}]}"), "CA");
+
+		OverpassErrorResponseException failure = assertThrows(OverpassErrorResponseException.class,
+				() -> importer.importResponse(new StringReader("{\"version\":0.6,"
+						+ "\"generator\":\"Overpass API\",\"error\":\"rejected\"}"), "CA"));
+
+		assertEquals("Overpass returned an error: rejected", failure.getMessage());
+		assertNotNull(database.osmNodeDao().find(OsmEntity.EntityOsmType.node, 42L));
+		assertNotNull(database.osmNodeDao().find(OsmEntity.EntityOsmType.node, 43L));
+		assertEquals(2, database.entityCountryDao().countForCountry("CA"));
+		assertEquals(2L, database.downloadedCountryDao().loadAll().get(0).elementCount);
+	}
+
+	@Test
+	public void answerWithoutElementsOrWithAnErrorIsRefused() {
+		assertThrows(OverpassErrorResponseException.class,
+				() -> importer.importResponse(new StringReader("{}"), "CA"));
+		assertThrows(OverpassErrorResponseException.class,
+				() -> importer.importResponse(new StringReader("{\"error\":{\"code\":403}}"), "CA"));
+		assertThrows(OverpassErrorResponseException.class, () -> importer.importResponse(
+				new StringReader("{\"elements\":[],\"error\":\"rejected\"}"), "CA"));
+
+		assertEquals(0, database.downloadedCountryDao().countAll());
+	}
+
+	@Test
 	public void beforeWriteRunsOnlyForValidResponses() throws Exception {
 		int[] calls = {0};
 		importer.importResponse(new StringReader("{\"elements\":[]}"), "CA", () -> calls[0]++);

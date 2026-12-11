@@ -136,11 +136,13 @@ public class OverpassCountryDownloader {
 
 	/**
 	 * Connection failures and responses cut short may succeed on another attempt. An Overpass
-	 * runtime error or invalid JSON would come back the same, and a timeout after the server had
-	 * the whole query timeout would only repeat the wait.
+	 * runtime error, an error answer or invalid JSON would come back the same, and a timeout after
+	 * the server had the whole query timeout would only repeat the wait.
 	 */
 	static boolean isWorthRetrying(IOException failure, long attemptNanos) {
-		if (failure instanceof OverpassServerException || failure instanceof MalformedJsonException) {
+		if (failure instanceof OverpassServerException
+				|| failure instanceof OverpassErrorResponseException
+				|| failure instanceof MalformedJsonException) {
 			return false;
 		}
 		return !(failure instanceof SocketTimeoutException)
