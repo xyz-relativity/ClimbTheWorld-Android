@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?><!-- Shared by every map container; positioned against a RelativeLayout parent. The zoom
-     buttons with the 3D button between them, which shows and hides the 3D navigation above:
-     rotate left, the tilt toggle and rotate right. -->
+     buttons with the 3D button between them, which turns the 3D terrain on and off, and with it
+     the 3D navigation above: rotate left, the tilt toggle and rotate right. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mapZoomControls"

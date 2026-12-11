@@ -101,6 +101,7 @@ import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.camera.CameraUpdate;
 import org.maplibre.android.camera.CameraUpdateFactory;
+import org.maplibre.android.constants.MapLibreConstants;
 import org.maplibre.android.geometry.LatLng;
 import org.maplibre.android.geometry.LatLngBounds;
 import org.maplibre.android.gestures.MoveGestureDetector;
@@ -278,8 +279,12 @@ public class MapLibreMapWidget {
 	private Set<String> renderedHullLabelImages = Collections.emptySet();
 	private final boolean forceGhostPois;
 	private final boolean showTapMarker;
-	// See Profile.tiltKey.
-	private final Configs.ConfigKey tiltKey;
+	// See Profile.terrainKey, tilt3dKey and tilt2dKey.
+	private final Configs.ConfigKey terrainKey;
+	private final Configs.ConfigKey tilt3dKey;
+	private final Configs.ConfigKey tilt2dKey;
+	// Whether the map stands on the 3D terrain, as terrainKey said last, see applyTerrain3d.
+	private boolean terrain3d;
 	private List<ClimbingGeometryBuilder.GeometrySpec> pendingClimbingGeometry =
 			Collections.emptyList();
 	private String pendingHullGeoJson = EMPTY_FEATURE_COLLECTION;
@@ -409,7 +414,10 @@ public class MapLibreMapWidget {
 		this.rotationMode = session.rotationMode;
 		this.forceGhostPois = forceGhostPois;
 		this.showTapMarker = showTapMarker;
-		this.tiltKey = profile.tiltKey;
+		this.terrainKey = profile.terrainKey;
+		this.tilt3dKey = profile.tilt3dKey;
+		this.tilt2dKey = profile.tilt2dKey;
+		this.terrain3d = configs.getBoolean(terrainKey);
 		this.mapView = container.findViewById(R.id.openMapView);
 		this.loadingIndicator = container.findViewById(R.id.mapLoadingIndicator);
 		this.observerLocation = new MapCoordinate(Globals.virtualCamera.decimalLatitude,
@@ -723,13 +731,13 @@ public class MapLibreMapWidget {
 					view -> animateFromButton(CameraUpdateFactory.zoomOut()));
 		}
 
-		// The 3D button between the zoom buttons shows and hides the 3D navigation above them.
-		View navigation3dButton = container.findViewById(R.id.map3dButton);
-		View navigation3d = container.findViewById(R.id.map3dControls);
-		if (navigation3dButton != null && navigation3d != null) {
-			navigation3dButton.setOnClickListener(view -> navigation3d.setVisibility(
-					navigation3d.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+		// The 3D button between the zoom buttons turns the 3D terrain on and off, and with it the
+		// 3D navigation above them.
+		View terrain3dButton = container.findViewById(R.id.map3dButton);
+		if (terrain3dButton != null) {
+			terrain3dButton.setOnClickListener(view -> setTerrain3d(!terrain3d));
 		}
+		show3dNavigation();
 
 		View tiltButton = container.findViewById(R.id.mapTiltButton);
 		if (tiltButton != null) {
@@ -775,8 +783,7 @@ public class MapLibreMapWidget {
 		MapStyleDefinition style =
 				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
 		loadedStyleId = style.getId();
-		// Every style stands on the 3D terrain, whose tiles start at zoom 1.
-		map.setMinZoomPreference(TerrainShading.MAP_MIN_ZOOM);
+		applyMinZoom(style);
 		map.setStyle(style.getStyleUrl(), loadedStyle -> {
 			if (destroyed) {
 				return;
@@ -810,10 +817,11 @@ public class MapLibreMapWidget {
 				addTerrainShading(loadedStyle, style.getShadingBelowLayerId(),
 						style.getGround().getRelief());
 			}
-			// Whatever the style, the map drapes over the terrain tiles in 3D, seen once tilted.
+			// Whatever the style, the terrain tiles are there for the 3D terrain to be turned on.
 			addTerrainSource(loadedStyle);
-			loadedStyle.setTerrain(new Terrain(TERRAIN_SOURCE_ID,
-					TerrainShading.TERRAIN_3D_EXAGGERATION));
+			if (terrain3d) {
+				loadedStyle.setTerrain(newTerrain3d());
+			}
 			initializeOverlayLayers(loadedStyle);
 			applyCamera(session.camera != null ? session.camera
 					: new MapCameraState(observerLocation, DEFAULT_ZOOM_LEVEL, 0, storedTilt()),
@@ -953,7 +961,8 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Adds the terrain tiles as a source, once: the relief shading, the 3D terrain and the
-	 * attribution of the terrain the A.R. view places POIs on share it.
+	 * attribution of the terrain the A.R. view places POIs on share it. On a map neither shaded
+	 * nor standing on the 3D terrain, no tile is fetched: the source only credits the terrain.
 	 */
 	private static void addTerrainSource(Style style) {
 		if (style.getSource(TERRAIN_SOURCE_ID) != null) {
@@ -966,6 +975,66 @@ public class MapLibreMapWidget {
 		terrainTiles.setMaxZoom(TerrainElevation.MAX_ZOOM);
 		style.addSource(new RasterDemSource(TERRAIN_SOURCE_ID, terrainTiles,
 				TerrainElevation.TILE_SIZE));
+	}
+
+	/**
+	 * @return the 3D terrain the map drapes over, seen once tilted, from the source of
+	 * addTerrainSource
+	 */
+	private static Terrain newTerrain3d() {
+		return new Terrain(TERRAIN_SOURCE_ID, TerrainShading.TERRAIN_3D_EXAGGERATION);
+	}
+
+	/**
+	 * Stands the map on the 3D terrain, or takes it off, and keeps the choice for the maps of its
+	 * setting (Profile.terrainKey), this one's next time included. The map keeps its tilt where
+	 * it leaves, and takes the one it had where it goes.
+	 */
+	private void setTerrain3d(boolean on) {
+		saveCamera();
+		configs.setBoolean(terrainKey, on);
+		applyTerrain3d(on, true);
+	}
+
+	/**
+	 * Stands the map on the 3D terrain, or takes it off, as its setting says, at the tilt kept for
+	 * it there, and shows its 3D navigation only on the terrain. Without a style yet, the style
+	 * puts the terrain and the tilt on as it loads, see loadSelectedStyle.
+	 */
+	private void applyTerrain3d(boolean on, boolean animate) {
+		terrain3d = on;
+		show3dNavigation();
+		if (map == null || !styleLoaded || map.getStyle() == null) {
+			return;
+		}
+		applyMinZoom(MapStyleRegistry.getStyle(loadedStyleId));
+		map.getStyle().setTerrain(on ? newTerrain3d() : null);
+		CameraUpdate tilt = CameraUpdateFactory.tiltTo(storedTilt());
+		if (animate) {
+			animateFromButton(tilt);
+		} else {
+			map.moveCamera(tilt);
+		}
+	}
+
+	/**
+	 * Shows the 3D navigation above the zoom buttons while the map stands on the 3D terrain, and
+	 * hides it otherwise.
+	 */
+	private void show3dNavigation() {
+		View navigation3d = container.findViewById(R.id.map3dControls);
+		if (navigation3d != null) {
+			navigation3d.setVisibility(terrain3d ? View.VISIBLE : View.GONE);
+		}
+	}
+
+	/**
+	 * Zooms the map out no further than the terrain tiles go, when it is shaded from them or
+	 * stands on them, see TerrainShading.MAP_MIN_ZOOM.
+	 */
+	private void applyMinZoom(MapStyleDefinition style) {
+		map.setMinZoomPreference(terrain3d || style.hasTerrainShading()
+				? TerrainShading.MAP_MIN_ZOOM : MapLibreConstants.MINIMUM_ZOOM);
 	}
 
 	private void initializeOverlayLayers(Style style) {
@@ -2727,9 +2796,13 @@ public class MapLibreMapWidget {
 		}
 	}
 
+	/**
+	 * Puts the camera back, at the tilt kept for the map on the terrain or off it, which another
+	 * map of the same setting may have changed since this one's camera was kept.
+	 */
 	private void applyCamera(MapCameraState camera, boolean animate) {
-		moveCamera(camera.getCenter(), camera.getZoom(), camera.getBearing(),
-				tiltKey != null ? camera.getTilt() : Double.NaN, animate);
+		moveCamera(camera.getCenter(), camera.getZoom(), camera.getBearing(), storedTilt(),
+				animate);
 	}
 
 	private void saveCamera() {
@@ -2739,14 +2812,24 @@ public class MapLibreMapWidget {
 		CameraPosition camera = map.getCameraPosition();
 		session.camera = new MapCameraState(fromLatLng(camera.target), camera.zoom, camera.bearing,
 				camera.tilt);
+		if (configs.getFloat(tiltKey()) != (float) camera.tilt) {
+			configs.setFloat(tiltKey(), (float) camera.tilt);
+		}
 	}
 
 	/**
-	 * @return the tilt the profile keeps across app restarts, see {@link Profile#tiltKey}; 0 for a
-	 * map opening flat
+	 * @return the tilt kept for the map on the 3D terrain or off it, as it is now, across app
+	 * restarts, see {@link Profile#tilt3dKey}
 	 */
 	private double storedTilt() {
-		return tiltKey != null ? configs.getFloat(tiltKey) : 0;
+		return configs.getFloat(tiltKey());
+	}
+
+	/**
+	 * @return the setting keeping the map's tilt on the 3D terrain or off it, as it is now
+	 */
+	private Configs.ConfigKey tiltKey() {
+		return terrain3d ? tilt3dKey : tilt2dKey;
 	}
 
 	private void updateLocationButton() {
@@ -2790,13 +2873,16 @@ public class MapLibreMapWidget {
 	public void onResume() {
 		MapDataConnection.onResume(parent);
 		mapView.onResume();
+		// Another map of the same setting may have turned the 3D terrain on or off meanwhile, as
+		// the node editor's over the map's.
+		boolean terrainSetting = configs.getBoolean(terrainKey);
+		if (terrainSetting != terrain3d) {
+			applyTerrain3d(terrainSetting, false);
+		}
 	}
 
 	public void onPause() {
 		saveCamera();
-		if (tiltKey != null && session.camera != null) {
-			configs.setFloat(tiltKey, (float) session.camera.getTilt());
-		}
 		mapView.onPause();
 		MapDataConnection.onPause(parent);
 	}
@@ -2841,30 +2927,41 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Which map a widget is. Each profile remembers its camera, GPS following and rotation for the
-	 * running session, starting from its own defaults when the app starts. The camera's tilt only
-	 * where the profile keeps it, and then across app restarts too.
+	 * running session, starting from its own defaults when the app starts. Whether the map stands
+	 * on the 3D terrain, and its tilt on it and off it, are kept across app restarts, by the A.R.
+	 * minimap for itself and by the other maps for all of them.
 	 */
 	public enum Profile {
 		/**
-		 * The AR minimap: fits the AR range, follows the GPS, turns with the compass and opens
-		 * tilted as it was left. As every map stands on the terrain the AR view places POIs on,
-		 * it credits it, see addTerrainSource.
+		 * The AR minimap: fits the AR range, follows the GPS and turns with the compass. As every
+		 * map has the terrain the AR view places POIs on, for its 3D terrain, it credits it, see
+		 * addTerrainSource.
 		 */
-		AR_MINIMAP(true, RotationMode.AUTO, Configs.ConfigKey.arMinimapTilt),
+		AR_MINIMAP(true, RotationMode.AUTO, Configs.ConfigKey.arMinimap3dTerrain,
+				Configs.ConfigKey.arMinimap3dTilt, Configs.ConfigKey.arMinimap2dTilt),
 		/** The node editor: stays on the node being edited instead of following the GPS. */
-		NODE_EDITOR(false, RotationMode.STATIC, null),
+		NODE_EDITOR(false, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain,
+				Configs.ConfigKey.map3dTilt, Configs.ConfigKey.map2dTilt),
 		/** Every other map. */
-		DEFAULT(true, RotationMode.STATIC, null);
+		DEFAULT(true, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain,
+				Configs.ConfigKey.map3dTilt, Configs.ConfigKey.map2dTilt);
 
 		private final boolean followObserver;
 		private final RotationMode rotationMode;
-		// The setting the map keeps its tilt in, which it opens at; null for a map opening flat.
-		private final Configs.ConfigKey tiltKey;
+		// The setting saying whether the map stands on the 3D terrain, see setTerrain3d.
+		private final Configs.ConfigKey terrainKey;
+		// The settings keeping the map's tilt on the 3D terrain and off it, which it opens at and
+		// goes back to as the terrain is turned on and off, see saveCamera.
+		private final Configs.ConfigKey tilt3dKey;
+		private final Configs.ConfigKey tilt2dKey;
 
-		Profile(boolean followObserver, RotationMode rotationMode, Configs.ConfigKey tiltKey) {
+		Profile(boolean followObserver, RotationMode rotationMode, Configs.ConfigKey terrainKey,
+		        Configs.ConfigKey tilt3dKey, Configs.ConfigKey tilt2dKey) {
 			this.followObserver = followObserver;
 			this.rotationMode = rotationMode;
-			this.tiltKey = tiltKey;
+			this.terrainKey = terrainKey;
+			this.tilt3dKey = tilt3dKey;
+			this.tilt2dKey = tilt2dKey;
 		}
 	}
 
