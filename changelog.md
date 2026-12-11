@@ -1,3 +1,17 @@
+=2026.12-1=
+========
+- Show areas, crags and routes on the map by how far apart they stand: an area gives way to its crags, and a crag to its routes, at the zoom where their pins stop overlapping, all the crags of one area at once, so that the map no longer goes blank between them. The crags in no area show from as far out as the areas.
+- Show every pin of its zoom on the map, however many. The most routes visible, in the settings, is now for the A.R. view only.
+- Centre the map on an area or crag at a zoom where its pin shows, and open the editors where what is edited shows. The editors' maps show the pins of the map, faded, with what is edited drawn over them at every zoom.
+- Give the top of a route a pin of its own, the shape of a route pin with the anchor's bolts and ring on its head, and a cell in the colour of its grade for each route ending there. A tap opens the route, or the list of those ending there.
+- Show the anchors between the pitches of a multi-pitch route mapped as a relation of pitch ways, with a cell for each pitch starting there. A tap opens the pitch, called by its route and number when it has no name.
+- Replace OpenTopoMap with two shaded looks of the default map: Colour relief, tinted by height, and Slopes, tinted by steepness.
+- Choose how much space the map keeps for the tiles and terrain already seen, to show them again without internet, from 100 MB to 10 GB, in the settings. It is now 1 GB at first, up from 300 MB.
+- Glide the A.R. view from one position to the next while moving, as when driving, where it hopped to each, and keep the virtual terrain from jumping when it loads around you again.
+- Open a log book group down to where it has a choice, through the groups holding a single one. Show a bookmark on the map with its own button, at a zoom where its pin shows.
+- Fix a country's download that Overpass answered with an error, which emptied the country's data, and report the error instead.
+- Fix a crash when tapping the version on the main screen, which now opens the Patreon page.
+
 =2026.11-5=
 ========
 - Bookmark areas, crags and routes with the star by their name in their info. The log book, now "My Log Book & Bookmarks" in the tools, lists them on a tab of their own, and the new "Bookmarked only" display filter shows only them, with all the routes of a bookmarked crag or area. Saving the log book to a file keeps the bookmarks.

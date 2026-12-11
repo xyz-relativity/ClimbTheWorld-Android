@@ -45,6 +45,8 @@ public class OverpassCountryDownloaderTest {
 		assertFalse(OverpassCountryDownloader.isWorthRetrying(
 				new OverpassServerException("runtime error: Query timed out"), FULL_QUERY_ATTEMPT_NANOS));
 		assertFalse(OverpassCountryDownloader.isWorthRetrying(
+				new OverpassErrorResponseException("Overpass returned an error"), CONNECT_ATTEMPT_NANOS));
+		assertFalse(OverpassCountryDownloader.isWorthRetrying(
 				new MalformedJsonException("bad"), CONNECT_ATTEMPT_NANOS));
 		assertFalse(OverpassCountryDownloader.isWorthRetrying(
 				new SocketTimeoutException("timeout"), FULL_QUERY_ATTEMPT_NANOS));

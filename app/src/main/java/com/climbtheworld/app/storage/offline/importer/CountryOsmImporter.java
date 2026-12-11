@@ -29,7 +29,9 @@ import java.util.Set;
 
 /** Imports one streamed Overpass country response into the offline database. */
 public class CountryOsmImporter {
+	private static final String KEY_ELEMENTS = "elements";
 	private static final String KEY_REMARK = "remark";
+	private static final String KEY_ERROR = "error";
 	private static final String RUNTIME_ERROR_PREFIX = "runtime error";
 
 	private final AppDatabase database;
@@ -108,6 +110,8 @@ public class CountryOsmImporter {
 	                          Map<String, OsmCollectionEntity> collections)
 			throws IOException, JSONException {
 		String remark = null;
+		String error = null;
+		boolean hasElements = false;
 		try (JsonReader reader = new JsonReader(response)) {
 			reader.beginObject();
 			while (reader.hasNext()) {
@@ -116,10 +120,20 @@ public class CountryOsmImporter {
 					remark = reader.nextString();
 					continue;
 				}
-				if (!"elements".equals(name)) {
+				if (KEY_ERROR.equals(name)) {
+					if (reader.peek() == JsonToken.STRING) {
+						error = reader.nextString();
+					} else {
+						reader.skipValue();
+						error = "";
+					}
+					continue;
+				}
+				if (!KEY_ELEMENTS.equals(name)) {
 					reader.skipValue();
 					continue;
 				}
+				hasElements = true;
 				reader.beginArray();
 				while (reader.hasNext()) {
 					JSONObject element = readElement(reader);
@@ -133,6 +147,16 @@ public class CountryOsmImporter {
 		// whose elements are partial, so importing it would delete the country's missing data.
 		if (remark != null && remark.contains(RUNTIME_ERROR_PREFIX)) {
 			throw new OverpassServerException("Overpass returned an incomplete response: " + remark);
+		}
+		// Overpass lists the elements of every answer, none for a country with no climbing data.
+		// An answer without that list, such as an error object, is no country: importing it would
+		// delete the country's data just the same.
+		if (error != null) {
+			throw new OverpassErrorResponseException(error.isEmpty() ? "Overpass returned an error"
+					: "Overpass returned an error: " + error);
+		}
+		if (!hasElements) {
+			throw new OverpassErrorResponseException("Overpass returned no elements");
 		}
 	}
 
