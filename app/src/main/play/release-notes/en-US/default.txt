@@ -1,5 +1,6 @@
-- Bookmark areas, crags and routes, list them in My Log Book & Bookmarks, and show only them with a display filter.
-- New crag and area pins, with a halo of their routes' grades, which the settings can turn off.
-- Fade out what the display filters leave out in the info and lists, and the crags with no matching route on the map.
-- Shaded relief on the default map, and the elevation back in the info, estimated from the terrain when not mapped.
-- Settings grouped by part of the app.
+- Show areas, crags and routes on the map by how far apart they stand, with every pin of the zoom.
+- New pins for route tops, and for the anchors between pitches of multi-pitch routes.
+- Colour relief and Slopes replace OpenTopoMap.
+- Set the map cache size in the settings, 1 GB at first.
+- Smoother A.R. view while moving, and steadier virtual terrain.
+- Fix a country download emptied by an Overpass error, and a crash when tapping the version.
