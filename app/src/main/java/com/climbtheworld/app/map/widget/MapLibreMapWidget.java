@@ -513,7 +513,7 @@ public class MapLibreMapWidget {
 		// The anchors between the pitches of each route relation, see addPitchAnchors, by the
 		// marker ID of its start.
 		Map<Long, Set<Long>> relationAnchors = new HashMap<>();
-		// The zoom of each top, of the routes it is the pin of, see addRouteTop.
+		// The zoom of each top, of the routes it is the pin of, see addRouteWay.
 		Map<Long, Float> topZooms = new HashMap<>();
 		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
 			if (geometry.route == null) {
@@ -529,14 +529,9 @@ public class MapLibreMapWidget {
 							.add(markerId(geometry.route.bottom));
 				}
 			} else {
+				// Its bottom, its own pin or the start of the route, see addRouteWay.
 				result.put(markerId(geometry.route.bottom), geometry.minZoom);
-				if (geometry.route.bottomPinned) {
-					topZooms.merge(markerId(geometry.route.top), geometry.minZoom, Math::min);
-				} else {
-					// Its top is no pin of the route; a pin of its node still goes with it,
-					// unless it is the top of a route that has it, below.
-					result.put(markerId(geometry.route.top), geometry.minZoom);
-				}
+				topZooms.merge(markerId(geometry.route.top), geometry.minZoom, Math::min);
 			}
 		}
 		for (Map.Entry<Long, Float> relationZoom : relationZooms.entrySet()) {
@@ -589,8 +584,9 @@ public class MapLibreMapWidget {
 			if (!features.isEmpty() && features.get(0).hasProperty(POI_ID_PROPERTY)) {
 				long poiId = features.get(0).getNumberProperty(POI_ID_PROPERTY).longValue();
 				DisplayableGeoNode poi = renderedPois.get(poiId);
-				// The top of a route, and the start of a route relation, leave the details to the
-				// route, as in the AR view. The top of several routes lists them, see
+				// The top of a route, and the start of a route relation or of a route way whose
+				// bottom has no pin of its own, leave the details to the route, as in the AR
+				// view. The top of several routes lists them, see
 				// NodeDialogBuilder.showNodeInfoDialog; an editor, which takes the taps to add
 				// what is tapped, cannot tell which of them is meant, and has no use for a
 				// pitch of a route relation, which the anchor it starts from opens.
@@ -1453,10 +1449,11 @@ public class MapLibreMapWidget {
 					loadedPitchRoutes = pitchRoutes;
 					pendingClimbingGeometry = climbingGeometry;
 					for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingClimbingGeometry) {
-						// The pitches of a route relation leave the top to the route.
+						// The pitches of a route relation leave the start and the top to the
+						// route.
 						if (geometry.route != null
 								&& !pitchRoutes.containsKey(geometry.collection.osmID)) {
-							addRouteTop(visiblePois, geometry.route);
+							addRouteWay(visiblePois, geometry.route);
 						}
 					}
 					addPitchAnchors(visiblePois, pendingClimbingGeometry, pitchRoutes);
@@ -1591,20 +1588,40 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Pins the top of a route mapped as a way when its bottom has a pin, as the AR view does: the
-	 * anchor pin, in place of a route_top pin on the same node, and one for all the routes ending
-	 * at the node. The top goes with the line, so it shows even when the bottom of a long route
-	 * is beyond the loaded area.
+	 * Pins a route mapped as a way, as the AR view does. At its top, the anchor pin, in place of a
+	 * route_top pin on the same node, and one for all the routes ending at the node. The top goes
+	 * with the line, so it shows even when the bottom of a long route is beyond the loaded area.
+	 * At its bottom, when that node has no pin of its own, the route, see RouteWay.Start.
 	 */
-	static void addRouteTop(Map<Long, DisplayableGeoNode> pois, RouteWay route) {
-		if (route.bottomPinned) {
-			addTop(pois, route.top);
+	static void addRouteWay(Map<Long, DisplayableGeoNode> pois, RouteWay route) {
+		if (route.start != null) {
+			addStart(pois, route.start);
+		}
+		addTop(pois, route.top);
+	}
+
+	/**
+	 * Pins the start of a route mapped as a way, see RouteWay.Start: in place of the top of other
+	 * routes on the same node, as a pin of a node of its own would be, and of one of them where
+	 * several routes start at the node, see RouteWay.Start.kept. A route relation starting there
+	 * keeps its pin.
+	 */
+	private static void addStart(Map<Long, DisplayableGeoNode> pois, RouteWay.Start start) {
+		long markerId = markerId(start);
+		DisplayableGeoNode pinned = pois.get(markerId);
+		if (pinned != null && pinned.geoNode instanceof RouteWay.Start) {
+			RouteWay.Start kept = ((RouteWay.Start) pinned.geoNode).kept(start);
+			if (kept != pinned.geoNode) {
+				pois.put(markerId, new DisplayableGeoNode(kept));
+			}
+		} else if (pinned == null || pinned.geoNode instanceof RouteWay.Top) {
+			pois.put(markerId, new DisplayableGeoNode(start));
 		}
 	}
 
 	/**
 	 * Pins a route relation, as the AR view does: the route at its start, in place of any pin on
-	 * the same node, and its top as that of a route mapped as a way, see addRouteTop.
+	 * the same node, and its top as that of a route mapped as a way, see addRouteWay.
 	 */
 	static void addRouteRelation(Map<Long, DisplayableGeoNode> pois, RouteRelation route) {
 		pois.put(markerId(route.start), new DisplayableGeoNode(route.start));
@@ -1614,7 +1631,7 @@ public class MapLibreMapWidget {
 	/**
 	 * Pins the anchors between the pitches of the route relations, as the AR view does: the
 	 * anchor pin of the pitches starting from each, see RouteRelation.anchors, as the top of a
-	 * route, see addRouteTop, and one with it where routes end at the same node.
+	 * route, see addRouteWay, and one with it where routes end at the same node.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 */
@@ -1641,7 +1658,8 @@ public class MapLibreMapWidget {
 			pois.put(markerId(top),
 					new DisplayableGeoNode(((RouteWay.Top) pinned.geoNode).with(top)));
 		} else if (pinned == null || pinned.geoNode.isRouteTop()) {
-			// The top of a pitch can be the bottom of the next one, which keeps its pin.
+			// The top of a pitch can be the bottom of the next one, which keeps its pin, its own
+			// or the start of its route, see addStart.
 			pois.put(markerId(top), new DisplayableGeoNode(top));
 		}
 	}
@@ -1679,9 +1697,10 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Whether the line of a route mapped as a way fades out, along with its pins. Without a pin at
-	 * its bottom, the way itself holds the details of the route. A pitch of a route relation goes
-	 * with the route. In the editors, only the routes being edited keep their colours.
+	 * Whether the line of a route mapped as a way fades out, along with its pins. Without a pin of
+	 * its own at its bottom, the way itself holds the details of the route, see RouteWay.details,
+	 * which its start and its top go by too. A pitch of a route relation goes with the route. In
+	 * the editors, only the routes being edited keep their colours.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 * @param edited      the collections being edited, see editedCollections
@@ -1697,9 +1716,7 @@ public class MapLibreMapWidget {
 		if (routeRelation != null) {
 			return isGhost(routeRelation.route);
 		}
-		RouteWay route = geometry.route;
-		return isGhost(route.bottomPinned ? route.bottom
-				: new GeoNode(geometry.collection.jsonNodeInfo));
+		return isGhost(geometry.route.details);
 	}
 
 	/**

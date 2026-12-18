@@ -15,7 +15,8 @@ import java.util.Map;
 
 /**
  * A {@link RouteWay} as the AR view draws it: a line on the ground in the colour of its grade,
- * up to the anchor pin at its top.
+ * from the pin of its bottom, its own or its start, see RouteWay.Start, up to the anchor pin at
+ * its top.
  */
 public class RouteLine {
 	// The route, as the map has it.

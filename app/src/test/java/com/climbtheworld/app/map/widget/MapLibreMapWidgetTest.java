@@ -140,7 +140,7 @@ public class MapLibreMapWidgetTest {
 		pois.put(bottom.osmID, new DisplayableGeoNode(new GeoNode(bottom.jsonNodeInfo)));
 		pois.put(loose.osmID, new DisplayableGeoNode(new GeoNode(loose.jsonNodeInfo)));
 		pois.put(crowded.osmID, new DisplayableGeoNode(new GeoNode(crowded.jsonNodeInfo)));
-		MapLibreMapWidget.addRouteTop(pois, route);
+		MapLibreMapWidget.addRouteWay(pois, route);
 
 		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(pois.values(), zooms,
 				Collections.singletonList(line), Collections.emptyMap());
@@ -318,22 +318,127 @@ public class MapLibreMapWidgetTest {
 
 		// Looking at the top of a 400 m route, its bottom is beyond the loaded area.
 		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
-		MapLibreMapWidget.addRouteTop(pois, route);
+		MapLibreMapWidget.addRouteWay(pois, route);
 		assertSame(route.top, pois.get(top.osmID).geoNode);
 	}
 
 	@Test
-	public void noTopWithoutAPinAtTheBottom() throws Exception {
+	public void bareBottomIsPinnedWithTheRouteAndItsTopToo() throws Exception {
+		// As the OSM wiki maps it: a bare route_bottom, the details on the way, and the way
+		// ending at a viewpoint.
 		Map<Long, OsmNode> nodes = new HashMap<>();
 		OsmNode bottom = node(nodes, 11L, new JSONObject()
 				.put("sport", "climbing")
 				.put("climbing", "route_bottom"));
-		OsmNode top = node(nodes, 12L, new JSONObject());
-		RouteWay route = RouteWay.fromWay(routeWay(bottom, top), nodes);
+		OsmNode top = node(nodes, 12L, new JSONObject().put("tourism", "viewpoint"));
+		OsmCollectionEntity way = routeWay(bottom, top);
+		way.getTags().put("name", "Via dello Spigolo").put("climbing:grade:uiaa", "4+")
+				.put("climbing:trad", "yes");
+		RouteWay route = RouteWay.fromWay(way, nodes);
 
+		// The loaded pins: the bottom has none of its own.
 		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
-		MapLibreMapWidget.addRouteTop(pois, route);
-		assertTrue(pois.isEmpty());
+		MapLibreMapWidget.addRouteWay(pois, route);
+		assertEquals(2, pois.size());
+		RouteWay.Start start = (RouteWay.Start) pois.get(bottom.osmID).geoNode;
+		assertSame(route.start, start);
+		assertEquals("Via dello Spigolo", start.getName());
+		assertEquals(route.color, RouteWay.gradeColor(start.getTags()));
+		// A tap opens the way, see RouteStandIn.
+		assertEquals(Collections.singletonList(route.details), start.routes);
+		assertEquals(1L, start.routes.get(0).osmID);
+		RouteWay.Top routeTop = (RouteWay.Top) pois.get(top.osmID).geoNode;
+		assertSame(route.top, routeTop);
+		assertEquals(Collections.singletonList(route.details), routeTop.routes);
+		assertEquals(Collections.singletonList(route.grade), routeTop.cellGrades());
+		// The start is drawn as the route, not as a bare route_bottom.
+		assertNotEquals(MapLibreMapWidget.poiIconKey(DataManager.toDisplayableNode(bottom)),
+				MapLibreMapWidget.poiIconKey(pois.get(bottom.osmID)));
+
+		// Both show with the line.
+		ClimbingGeometryBuilder.GeometrySpec line = new ClimbingGeometryBuilder.GeometrySpec(
+				"route|way|1", route.path, false, 0, route.color, 16.5f, 0, null, null, 0, false,
+				Collections.emptyList(), Collections.emptySortedMap(), 0, way, route);
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(Collections.emptyList(), null,
+				Collections.singletonList(line), Collections.emptyMap());
+		assertEquals(16.5f, minZooms.get(bottom.osmID), 0);
+		assertEquals(16.5f, minZooms.get(top.osmID), 0);
+	}
+
+	@Test
+	public void startOfARouteTakesTheNodeFromTheTopOfAnother() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode lowerStart = node(nodes, 11L, new JSONObject().put("climbing", "route_bottom"));
+		OsmNode ledge = node(nodes, 12L, new JSONObject().put("climbing", "route_bottom"));
+		OsmNode upperTop = node(nodes, 13L, new JSONObject().put("climbing", "route_top"));
+		RouteWay lower = RouteWay.fromWay(routeWay(lowerStart, ledge), nodes);
+		OsmCollectionEntity upperWay = routeWay(ledge, upperTop);
+		upperWay.jsonNodeInfo.put("id", 2L);
+		RouteWay upper = RouteWay.fromWay(new OsmCollectionEntity(upperWay.jsonNodeInfo), nodes);
+
+		// Whichever comes first, as the bottom of the next pitch keeps its pin.
+		for (List<RouteWay> order : Arrays.asList(Arrays.asList(lower, upper),
+				Arrays.asList(upper, lower))) {
+			Map<Long, DisplayableGeoNode> pois = new HashMap<>();
+			for (RouteWay route : order) {
+				MapLibreMapWidget.addRouteWay(pois, route);
+			}
+			assertEquals(3, pois.size());
+			assertSame(lower.start, pois.get(lowerStart.osmID).geoNode);
+			assertSame(upper.start, pois.get(ledge.osmID).geoNode);
+			assertSame(upper.top, pois.get(upperTop.osmID).geoNode);
+		}
+	}
+
+	@Test
+	public void routesStartingAtTheSameBareNodeShowOneOfThem() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode start = node(nodes, 11L, new JSONObject().put("climbing", "route_bottom"));
+		OsmNode leftTop = node(nodes, 12L, new JSONObject());
+		OsmNode rightTop = node(nodes, 13L, new JSONObject());
+		OsmCollectionEntity leftWay = routeWay(start, leftTop);
+		leftWay.jsonNodeInfo.put("id", 7L);
+		RouteWay left = RouteWay.fromWay(new OsmCollectionEntity(leftWay.jsonNodeInfo), nodes);
+		RouteWay right = RouteWay.fromWay(routeWay(start, rightTop), nodes);
+
+		for (List<RouteWay> order : Arrays.asList(Arrays.asList(left, right),
+				Arrays.asList(right, left))) {
+			Map<Long, DisplayableGeoNode> pois = new HashMap<>();
+			for (RouteWay route : order) {
+				MapLibreMapWidget.addRouteWay(pois, route);
+			}
+			// The way of the lowest ID, as in the A.R. view; both tops.
+			assertSame(right.start, pois.get(start.osmID).geoNode);
+			assertSame(left.top, pois.get(leftTop.osmID).geoNode);
+			assertSame(right.top, pois.get(rightTop.osmID).geoNode);
+		}
+	}
+
+	@Test
+	public void routeRelationKeepsItsStartOnABareBottom() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode start = node(nodes, 11L, new JSONObject().put("climbing", "route_bottom"));
+		OsmNode top = node(nodes, 13L, new JSONObject().put("climbing", "route_top"));
+		OsmNode variant = node(nodes, 14L, new JSONObject());
+		OsmCollectionEntity relation = new OsmCollectionEntity(new JSONObject()
+				.put("id", 30L)
+				.put("type", "relation")
+				.put("members", new JSONArray()
+						.put(new JSONObject().put("type", "way").put("ref", 9L)))
+				.put("tags", new JSONObject()
+						.put("type", "route")
+						.put("sport", "climbing")
+						.put("climbing", "route")
+						.put("name", "Long Route")));
+		relation.osmNodes = Arrays.asList(11L, 13L);
+		RouteRelation routeRelation = RouteRelation.fromRelation(relation, nodes);
+		RouteWay other = RouteWay.fromWay(routeWay(start, variant), nodes);
+		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
+
+		MapLibreMapWidget.addRouteRelation(pois, routeRelation);
+		MapLibreMapWidget.addRouteWay(pois, other);
+		assertSame(routeRelation.start, pois.get(start.osmID).geoNode);
+		assertSame(other.top, pois.get(variant.osmID).geoNode);
 	}
 
 	@Test
@@ -352,7 +457,7 @@ public class MapLibreMapWidgetTest {
 		pois.put(bottom.osmID, DataManager.toDisplayableNode(bottom));
 		pois.put(top.osmID, DataManager.toDisplayableNode(top));
 
-		MapLibreMapWidget.addRouteTop(pois, route);
+		MapLibreMapWidget.addRouteWay(pois, route);
 		assertSame(route.top, pois.get(top.osmID).geoNode);
 	}
 
@@ -375,8 +480,8 @@ public class MapLibreMapWidgetTest {
 		Map<Long, DisplayableGeoNode> pois = new HashMap<>();
 		pois.put(top.osmID, DataManager.toDisplayableNode(top));
 
-		MapLibreMapWidget.addRouteTop(pois, leftRoute);
-		MapLibreMapWidget.addRouteTop(pois, rightRoute);
+		MapLibreMapWidget.addRouteWay(pois, leftRoute);
+		MapLibreMapWidget.addRouteWay(pois, rightRoute);
 		assertEquals(1, pois.size());
 		RouteWay.Top shared = (RouteWay.Top) pois.get(top.osmID).geoNode;
 		assertEquals(2, shared.routes.size());
@@ -423,7 +528,7 @@ public class MapLibreMapWidgetTest {
 		DisplayableGeoNode nextPitch = DataManager.toDisplayableNode(belay);
 		pois.put(belay.osmID, nextPitch);
 
-		MapLibreMapWidget.addRouteTop(pois, route);
+		MapLibreMapWidget.addRouteWay(pois, route);
 		assertSame(nextPitch, pois.get(belay.osmID));
 	}
 

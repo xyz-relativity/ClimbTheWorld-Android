@@ -653,8 +653,10 @@ public final class ClimbingRouteCounter {
 	 * to right along the wall, as on a topo. Route ways and relations among the members take a
 	 * number too, but a route top does not: it belongs to the route its bottom numbers.
 	 *
-	 * @return the number of each route node member, keyed by node ID, and of each route relation
-	 * member, keyed by the ID of the node it starts at; empty for anything but a crag relation.
+	 * @return the number of each route node member, keyed by node ID, of each route relation
+	 * member, keyed by the ID of the node it starts at, and of each route way member whose bottom
+	 * has no pin of its own, keyed by the ID of its bottom, where its pin is, see numberedStart;
+	 * empty for anything but a crag relation.
 	 */
 	public Map<Long, Integer> numberRoutes(OsmCollectionEntity crag) {
 		Map<Long, Integer> result = new HashMap<>();
@@ -688,16 +690,33 @@ public final class ClimbingRouteCounter {
 					DataManager.collectionKey(memberOsmType, memberId));
 			if (collection != null && takesRouteNumber(collection)) {
 				++number;
-				// A route relation's pin is at its start, see RouteRelation.Start.
-				OsmNode start = collection.osmType == OsmEntity.EntityOsmType.relation
-						? RouteRelation.findStart(collection,
-						source.loadNodes(collection.osmNodes)) : null;
+				OsmNode start = numberedStart(collection);
 				if (start != null) {
 					result.put(start.osmID, number);
 				}
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * @param route a route mapped as a way or a relation, a member of a crag
+	 * @return the node its pin is at, which takes its number, see numberRoutes: the start of a
+	 * route relation, see RouteRelation.Start, or the bottom of a way when it has no pin of its
+	 * own, see RouteWay.Start; null for none
+	 */
+	private OsmNode numberedStart(OsmCollectionEntity route) {
+		if (route.osmNodes.isEmpty()) {
+			return null;
+		}
+		Map<Long, OsmNode> routeNodes = source.loadNodes(route.osmNodes);
+		if (route.osmType == OsmEntity.EntityOsmType.relation) {
+			return RouteRelation.findStart(route, routeNodes);
+		}
+		Long bottomId = RouteWay.bottomNodeId(route.osmNodes, routeNodes::get);
+		OsmNode bottom = bottomId != null ? routeNodes.get(bottomId) : null;
+		// A bottom with a pin of its own has a number of its own, as a member of the crag.
+		return bottom != null && !DataManager.hasPin(bottom) ? bottom : null;
 	}
 
 	/** @return whether the member of a crag takes a route number; see numberRoutes. */

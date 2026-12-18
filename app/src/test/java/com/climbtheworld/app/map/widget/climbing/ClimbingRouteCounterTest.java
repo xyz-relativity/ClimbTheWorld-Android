@@ -702,6 +702,29 @@ public class ClimbingRouteCounterTest {
 	}
 
 	@Test
+	public void numbersARouteWayAtABareBottom() throws JSONException {
+		// As the OSM wiki maps it: a bare route_bottom, the details on the way, whose pin is the
+		// start of the route, see RouteWay.Start.
+		addNode(10, route());
+		addNode(11, new JSONObject().put("tourism", "viewpoint"));
+		addCollection(20, "way", route("name", "Via dello Spigolo").put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(10L, 11L);
+		// Drawn from the top, with its details on a bottom of its own.
+		addNode(12, routeTop());
+		addNode(13, route("name", "Dharma"));
+		addCollection(21, "way", route().put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(12L, 13L);
+		addNode(14, route("name", "Apoplexie"));
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("way", 20, "way", 21, "node", 14));
+
+		Map<Long, Integer> expected = new HashMap<>();
+		expected.put(10L, 1);
+		expected.put(14L, 3);
+		assertEquals(expected, counter.numberRoutes(crag));
+	}
+
+	@Test
 	public void numbersARouteRelationAtItsStart() throws JSONException {
 		OsmCollectionEntity crag = cragWithAMultiPitch();
 

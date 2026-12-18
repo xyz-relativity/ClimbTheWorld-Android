@@ -15,6 +15,7 @@ import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteStandIn;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.sensors.camera.VirtualCamera;
 import com.climbtheworld.app.storage.CachedDataManager;
@@ -310,12 +311,19 @@ public class AugmentedRealityScene {
 	}
 
 	/**
-	 * @return whether the POI passes the display filters as of the last draw
+	 * @return whether the POI passes the display filters as of the last draw: by what it stands
+	 * for, as on the map, see RouteStandIn.filteredBy, so the start of a route by the route
 	 */
 	private boolean passesDisplayFilters(GeoNode poi) {
 		Boolean passes = displayFilterResults.get(poi);
 		if (passes == null) {
-			passes = displayFilters.matches(poi);
+			passes = false;
+			for (GeoNode route : RouteStandIn.filteredBy(poi)) {
+				if (displayFilters.matches(route)) {
+					passes = true;
+					break;
+				}
+			}
 			displayFilterResults.put(poi, passes);
 		}
 		return passes;
@@ -405,6 +413,11 @@ public class AugmentedRealityScene {
 		// The anchors between the pitches of the route relations among them.
 		for (RouteWay.Top top : routeLines.getTops()) {
 			arViewManager.removePOIFromView(top);
+		}
+		for (RouteWay.Start start : routeLines.getStarts()) {
+			if (!kept.contains(start.getID())) {
+				arViewManager.removePOIFromView(start);
+			}
 		}
 		for (ClimbingHull hull : climbingHulls.getHulls()) {
 			arViewManager.removePOIFromView(hull.pin);
@@ -628,8 +641,8 @@ public class AugmentedRealityScene {
 						}
 						arViewManager.setRouteNumbers(activity, routeNumbers);
 						// Likewise for the tops of the routes, as one another route now ends at:
-						// a tap on its pin opens its routes.
-						for (RouteWay.Top stale : routeLines.setRoutes(routes, relations)) {
+						// a tap on its pin opens its routes, and for their starts.
+						for (GeoNode stale : routeLines.setRoutes(routes, relations)) {
 							arViewManager.removePOIFromView(stale);
 						}
 						setRouteRelations(relations);
@@ -858,9 +871,23 @@ public class AugmentedRealityScene {
 					}
 				}
 
-				// On the terrain, the routes mapped as a way show it along with their bottom,
-				// up to a pin at their top. The line and the top may well be in view while the
-				// bottom is not, looking up the wall.
+				// A route mapped as a way whose bottom has no pin of its own shows a route pin
+				// there, as a route relation does at its start, see RouteWay.Start.
+				for (RouteWay.Start start : routeLines.getStarts()) {
+					long startId = start.getID();
+					if (!Objects.equals(leftOutNodeId, startId) && isRouteShown(start)
+							&& isShownAmongOnly(only, seeThrough, startId)
+							&& placeInView(start, false, useTerrain, observerElevation,
+							maxViewAngleFor(seeThrough, startId, maxViewAngle))) {
+						visible.add(start);
+					} else {
+						arViewManager.hidePOIFromView(start);
+					}
+				}
+
+				// On the terrain, the routes mapped as a way show it along with their bottom, or
+				// their start, up to a pin at their top. The line and the top may well be in view
+				// while the bottom is not, looking up the wall.
 				shownRoutes.clear();
 				for (RouteLine route : routeLines.getRoutes()) {
 					// Neither the lines nor the tops show along with only some pins.
@@ -878,7 +905,10 @@ public class AugmentedRealityScene {
 						}
 						continue;
 					}
-					GeoNode bottom = useTerrain ? boundingBoxPOIs.get(route.bottom.getID()) : null;
+					// The pin the route has at its bottom: the node's own, or its start, which is
+					// tested by the route's details even where another route's start has the pin.
+					GeoNode bottom = !useTerrain ? null : route.way.start != null
+							? route.way.start : boundingBoxPOIs.get(route.bottom.getID());
 					if (bottom != null && isRouteShown(bottom)) {
 						shownRoutes.add(route);
 						shownTops.add(route.top.getID());

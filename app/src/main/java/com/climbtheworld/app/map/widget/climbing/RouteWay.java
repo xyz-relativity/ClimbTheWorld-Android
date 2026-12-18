@@ -22,9 +22,45 @@ import java.util.function.Function;
  * A route mapped as a way from its bottom to its top (climbing=route), which the map and the AR
  * view draw as a line in the colour of its grade, up to the anchor pin at its top, which has
  * a cell in that colour too. The grade and the other details of the route are on its bottom, see
- * route_top_note, or else on the way.
+ * route_top_note, or else on the way. A bottom with no pin of its own, as the OSM wiki maps it, a
+ * bare route_bottom node with the details on the way, has the pin of the route, see Start.
  */
 public final class RouteWay {
+	/**
+	 * The start of a route whose bottom has no pin of its own, as a POI: that node carrying the
+	 * details of the way, so its pin shows the route there and takes its number in the crag, as
+	 * RouteRelation.Start does for a route relation. A tap opens the way.
+	 */
+	public static final class Start extends RouteStandIn {
+		Start(JSONObject jsonNodeInfo, GeoNode route) {
+			super(jsonNodeInfo, Collections.singletonList(route));
+		}
+
+		/**
+		 * Several routes can start at the same node, which has the pin of one of them: that of
+		 * the way of the lowest ID, so the same in every view whatever order they were loaded
+		 * in. The others show their line and their top.
+		 *
+		 * @param other the start of another route at the same node
+		 * @return the one of the two whose pin the node has
+		 */
+		public Start kept(Start other) {
+			return other.routes.get(0).osmID < routes.get(0).osmID ? other : this;
+		}
+
+		/**
+		 * @return the start each node has the pin of, see kept, by the ID of the node, in the
+		 * order of their first route
+		 */
+		public static Map<Long, Start> byNode(Iterable<Start> starts) {
+			Map<Long, Start> result = new LinkedHashMap<>();
+			for (Start start : starts) {
+				result.merge(start.getID(), start, Start::kept);
+			}
+			return result;
+		}
+	}
+
 	/**
 	 * The top of the routes ending at a node, as a POI: the anchor they share. Its pin tells how
 	 * many they are and of which grades, its body a stack of one cell for each, see cellGrades,
@@ -147,6 +183,12 @@ public final class RouteWay {
 	public final GeoNode bottom;
 	// Whether the bottom has a pin of its own, which the top goes with.
 	public final boolean bottomPinned;
+	// The pin of the route at its bottom when the bottom has none of its own, null when it has:
+	// for a route of its own, as a pitch of a route relation goes with the relation.
+	public final Start start;
+	// What holds the details of the route, which its pins open and the display filters test: its
+	// bottom when it has a pin of its own, or else the way, at its bottom.
+	public final GeoNode details;
 	public final Top top;
 	// The grade, as the pins of the route and its line show it: that of its bottom, or else of
 	// the way; under 0 for none known.
@@ -158,10 +200,12 @@ public final class RouteWay {
 	// The way as stored, which holds the details of the route when its bottom has no pin.
 	final JSONObject wayInfo;
 
-	private RouteWay(GeoNode bottom, boolean bottomPinned, Top top, int grade, int color,
-	                 List<MapCoordinate> path, JSONObject wayInfo) {
+	private RouteWay(GeoNode bottom, boolean bottomPinned, Start start, GeoNode details, Top top,
+	                 int grade, int color, List<MapCoordinate> path, JSONObject wayInfo) {
 		this.bottom = bottom;
 		this.bottomPinned = bottomPinned;
+		this.start = start;
+		this.details = details;
 		this.top = top;
 		this.grade = grade;
 		this.color = color;
@@ -171,7 +215,8 @@ public final class RouteWay {
 
 	/**
 	 * The route along a climbing=route way. It runs from the bottom to the top, which the
-	 * route_top tag tells apart when the way was drawn the other way round.
+	 * route_top tag tells apart when the way was drawn the other way round. Its top is the node it
+	 * ends at, whatever that is tagged with, if anything.
 	 *
 	 * @param nodes the nodes of the way, by ID
 	 * @return the route, null when fewer than two of its nodes are known
@@ -196,15 +241,40 @@ public final class RouteWay {
 		JSONObject gradeTags = GeoNode.getLevelId(bottomNode.getTags(),
 				ClimbingTags.KEY_GRADE_TAG) >= 0 ? bottomNode.getTags() : way.getTags();
 		GeoNode bottom = new GeoNode(new JSONObject(bottomNode.jsonNodeInfo.toString()));
+		boolean bottomPinned = DataManager.hasPin(bottomNode);
+		GeoNode details = bottomPinned ? bottom : wayAt(way, bottomNode);
 
 		List<MapCoordinate> path = new ArrayList<>();
 		for (OsmNode node : nodePath) {
 			path.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 		}
 		int grade = GeoNode.getLevelId(gradeTags, ClimbingTags.KEY_GRADE_TAG);
-		return new RouteWay(bottom, DataManager.hasPin(bottomNode),
-				toTop(nodePath.get(nodePath.size() - 1), bottom, grade), grade,
+		return new RouteWay(bottom, bottomPinned,
+				bottomPinned ? null : toStart(bottomNode, way, details), details,
+				toTop(nodePath.get(nodePath.size() - 1), details, grade), grade,
 				gradeColor(gradeTags), Collections.unmodifiableList(path), way.jsonNodeInfo);
+	}
+
+	/**
+	 * @return the way as a POI at its bottom, as the pins of the route open it and the display
+	 * filters test it, as a search result does, see DataManager.find
+	 */
+	private static GeoNode wayAt(OsmCollectionEntity way, OsmNode bottom) throws JSONException {
+		GeoNode result = new GeoNode(new JSONObject(way.jsonNodeInfo.toString()));
+		// No elevation, which would be written in its tags.
+		result.updatePOILocation(bottom.decimalLatitude, bottom.decimalLongitude, 0);
+		return result;
+	}
+
+	/**
+	 * @param route the way, at its bottom, see wayAt
+	 * @return the start of the route at its bottom: that node with the tags of the way
+	 */
+	private static Start toStart(OsmNode bottom, OsmCollectionEntity way, GeoNode route)
+			throws JSONException {
+		JSONObject startInfo = new JSONObject(bottom.jsonNodeInfo.toString());
+		startInfo.put(ClimbingTags.KEY_TAGS, new JSONObject(way.getTags().toString()));
+		return new Start(startInfo, route);
 	}
 
 	/**
