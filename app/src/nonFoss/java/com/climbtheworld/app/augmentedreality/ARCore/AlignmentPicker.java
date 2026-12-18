@@ -198,7 +198,8 @@ class AlignmentPicker {
 				pin.setGhost(filteredOut);
 				around.cragIcons.add(new PoiMarkerDrawable(activity, pin).getDrawable());
 				around.cragsFilteredOut.add(filteredOut);
-				routeCounter.numberRoutes(relation).forEach(around.routeNumbers::putIfAbsent);
+				routeCounter.numberRoutes(relation).nodes()
+						.forEach(around.routeNumbers::putIfAbsent);
 			} else if (relation.entityClimbingType == OsmEntity.EntityClimbingType.area) {
 				areas.add(new AlignmentOrder.Site(relation.osmID,
 						RelationMembers.relationRefs(members)));

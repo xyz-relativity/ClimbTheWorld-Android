@@ -164,6 +164,10 @@
         <item quantity="one">%d route ends here</item>
         <item quantity="other">%d routes end here</item>
     </plurals>
+    <plurals name="route_start_routes">
+        <item quantity="one">%d route starts here</item>
+        <item quantity="other">%d routes start here</item>
+    </plurals>
     <plurals name="anchor_pitches">
         <item quantity="one">%d pitch starts here</item>
         <item quantity="other">%d pitches start here</item>

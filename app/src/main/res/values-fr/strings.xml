@@ -161,6 +161,11 @@
         <item quantity="many">%d de voies se terminent ici</item>
         <item quantity="other">%d voies se terminent ici</item>
     </plurals>
+    <plurals name="route_start_routes">
+        <item quantity="one">%d voie part d’ici</item>
+        <item quantity="many">%d de voies partent d’ici</item>
+        <item quantity="other">%d voies partent d’ici</item>
+    </plurals>
     <plurals name="anchor_pitches">
         <item quantity="one">%d longueur part d’ici</item>
         <item quantity="many">%d de longueurs partent d’ici</item>

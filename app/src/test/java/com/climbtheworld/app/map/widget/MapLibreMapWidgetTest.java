@@ -7,11 +7,14 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.climbtheworld.app.map.DisplayableGeoNode;
+import com.climbtheworld.app.map.marker.RouteStartPins;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.model.MapZoomLevels;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
+import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.DataManager;
 import com.climbtheworld.app.storage.database.GeoNode;
@@ -391,15 +394,19 @@ public class MapLibreMapWidgetTest {
 	}
 
 	@Test
-	public void routesStartingAtTheSameBareNodeShowOneOfThem() throws Exception {
+	public void routesStartingAtTheSameBareNodeShareItsPin() throws Exception {
 		Map<Long, OsmNode> nodes = new HashMap<>();
 		OsmNode start = node(nodes, 11L, new JSONObject().put("climbing", "route_bottom"));
 		OsmNode leftTop = node(nodes, 12L, new JSONObject());
 		OsmNode rightTop = node(nodes, 13L, new JSONObject());
 		OsmCollectionEntity leftWay = routeWay(start, leftTop);
 		leftWay.jsonNodeInfo.put("id", 7L);
-		RouteWay left = RouteWay.fromWay(new OsmCollectionEntity(leftWay.jsonNodeInfo), nodes);
-		RouteWay right = RouteWay.fromWay(routeWay(start, rightTop), nodes);
+		leftWay.getTags().put("name", "Left").put("climbing:grade:uiaa", "5");
+		leftWay = new OsmCollectionEntity(leftWay.jsonNodeInfo);
+		RouteWay left = RouteWay.fromWay(leftWay, nodes);
+		OsmCollectionEntity rightWay = routeWay(start, rightTop);
+		rightWay.getTags().put("name", "Right").put("climbing:grade:uiaa", "7");
+		RouteWay right = RouteWay.fromWay(rightWay, nodes);
 
 		for (List<RouteWay> order : Arrays.asList(Arrays.asList(left, right),
 				Arrays.asList(right, left))) {
@@ -407,11 +414,73 @@ public class MapLibreMapWidgetTest {
 			for (RouteWay route : order) {
 				MapLibreMapWidget.addRouteWay(pois, route);
 			}
-			// The way of the lowest ID, as in the A.R. view; both tops.
-			assertSame(right.start, pois.get(start.osmID).geoNode);
+			// One start, of both, the easiest first, as in the A.R. view; both tops.
+			RouteWay.Start shared = (RouteWay.Start) pois.get(start.osmID).geoNode;
+			assertEquals(Arrays.asList(left.details, right.details), shared.routes);
+			assertEquals("Left", shared.pins.get(0).getName());
+			assertEquals("Right", shared.pins.get(1).getName());
 			assertSame(left.top, pois.get(leftTop.osmID).geoNode);
 			assertSame(right.top, pois.get(rightTop.osmID).geoNode);
 		}
+
+		// It shows with the first of its routes to show.
+		Map<Long, Float> minZooms = MapLibreMapWidget.poiMinZooms(Collections.emptyList(), null,
+				Arrays.asList(routeLine(right, rightWay, 16.5f),
+						routeLine(left, leftWay, 15.5f)), Collections.emptyMap());
+		assertEquals(15.5f, minZooms.get(start.osmID), 0);
+		assertEquals(15.5f, minZooms.get(leftTop.osmID), 0);
+		assertEquals(16.5f, minZooms.get(rightTop.osmID), 0);
+	}
+
+	private static ClimbingGeometryBuilder.GeometrySpec routeLine(RouteWay route,
+	                                                              OsmCollectionEntity way,
+	                                                              float minZoom) {
+		return new ClimbingGeometryBuilder.GeometrySpec("route|way|" + way.osmID, route.path,
+				false, 0, route.color, minZoom, 0, null, null, 0, false, Collections.emptyList(),
+				Collections.emptySortedMap(), 0, way, route);
+	}
+
+	@Test
+	public void theStartPinIsDrawnAsItShows() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmNode start = node(nodes, 11L, new JSONObject().put("climbing", "route_bottom"));
+		OsmNode top = node(nodes, 12L, new JSONObject());
+		OsmCollectionEntity easyWay = routeWay(start, top);
+		easyWay.jsonNodeInfo.put("id", 7L);
+		easyWay.getTags().put("name", "Easy").put("climbing:grade:uiaa", "5");
+		OsmCollectionEntity hardWay = routeWay(start, top);
+		hardWay.getTags().put("name", "Hard").put("climbing:grade:uiaa", "7");
+		RouteWay.Start shared = RouteWay.fromWay(new OsmCollectionEntity(
+				easyWay.jsonNodeInfo), nodes).start.with(RouteWay.fromWay(hardWay, nodes).start);
+
+		// The pin of the route shown, as the route pin of a node of its own.
+		DisplayableGeoNode easy = RouteStartPins.pinOf(shared, 0, route -> false,
+				RouteNumbers.NONE);
+		DisplayableGeoNode hard = RouteStartPins.pinOf(shared, 1, route -> false,
+				RouteNumbers.NONE);
+		assertEquals("Easy", easy.geoNode.getName());
+		assertEquals("Hard", hard.geoNode.getName());
+		assertEquals(DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE, hard.getAlpha());
+		DisplayableGeoNode faded = RouteStartPins.pinOf(shared, 1,
+				route -> route.getName().equals("Hard"), RouteNumbers.NONE);
+		assertEquals(DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN, faded.getAlpha());
+
+		// Drawn anew for another route, another stack, or faded out.
+		RouteStartPicks.Shown first = new RouteStartPicks.Shown(0, Collections.singletonList(1));
+		RouteStartPicks.Shown second = new RouteStartPicks.Shown(1, Collections.singletonList(0));
+		RouteStartPicks.Shown alone = new RouteStartPicks.Shown(1, Collections.emptyList());
+		RouteStartPicks.Shown twice = new RouteStartPicks.Shown(1, Arrays.asList(0, 0));
+		Set<String> keys = new HashSet<>(Arrays.asList(
+				MapLibreMapWidget.startIconKey(shared, easy, first),
+				MapLibreMapWidget.startIconKey(shared, hard, second),
+				MapLibreMapWidget.startIconKey(shared, hard, twice),
+				MapLibreMapWidget.startIconKey(shared, hard, alone),
+				MapLibreMapWidget.startIconKey(shared, faded, alone)));
+		assertEquals(5, keys.size());
+		assertEquals(MapLibreMapWidget.startIconKey(shared, easy, first),
+				MapLibreMapWidget.startIconKey(shared,
+						RouteStartPins.pinOf(shared, 0, route -> false, RouteNumbers.NONE),
+						new RouteStartPicks.Shown(0, Collections.singletonList(1))));
 	}
 
 	@Test

@@ -24,6 +24,7 @@ import com.climbtheworld.app.map.widget.climbing.ClimbingParent;
 import com.climbtheworld.app.map.widget.climbing.ClimbingRouteCounter;
 import com.climbtheworld.app.map.widget.climbing.ClusterContentResolver;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.DataManager;
 import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
@@ -84,9 +85,10 @@ public class ClusterDialogBuilder {
 	/**
 	 * Lists the routes ending at a top, see RouteWay.Top, for the user to open one of them: the
 	 * top says nothing of any one of them. Likewise the pitches starting from the anchor
-	 * between two pitches of a route relation.
+	 * between two pitches of a route relation, and the routes starting at a node with no pin of
+	 * its own, see RouteWay.Start, where the list leaves no pin to tap, as that of a cluster.
 	 *
-	 * @param top    the top, whose pin heads the list
+	 * @param top    the top, or the start, whose pin heads the list
 	 * @param routes its routes, and the pitches starting from it
 	 */
 	public static void showRouteTopDialog(AppCompatActivity parent, GeoNode top,
@@ -103,17 +105,25 @@ public class ClusterDialogBuilder {
 			protected void thenDoUiRelatedWork(List<ClusterEntry> entries) {
 				DialogBuilder.dismissLoadingDialogue();
 				showDialog(parent, parent.getResources().getQuantityString(
-								routeTopTitle(routes), routes.size(), routes.size()),
-						new PoiMarkerDrawable(parent, new DisplayableGeoNode(top),
-								PoiMarkerDrawable.PinShape.slim).getDrawable(),
-						entries, null);
+								routeTopTitle(top, routes), routes.size(), routes.size()),
+						routeTopIcon(parent, top), entries, null);
 			}
 		});
 	}
 
+	// The pin heading the list, as on the map: of a start, that of its first route, the easiest,
+	// whose pin the start itself is.
+	private static Drawable routeTopIcon(AppCompatActivity parent, GeoNode top) {
+		return new PoiMarkerDrawable(parent, new DisplayableGeoNode(top),
+				PoiMarkerDrawable.PinShape.slim).getDrawable();
+	}
+
 	// What the list of an anchor is of: the routes ending there, the pitches starting from it,
-	// or both.
-	private static int routeTopTitle(List<GeoNode> routes) {
+	// or both; or of a start, the routes starting there.
+	private static int routeTopTitle(GeoNode top, List<GeoNode> routes) {
+		if (top instanceof RouteWay.Start) {
+			return R.plurals.route_start_routes;
+		}
 		int pitches = 0;
 		for (GeoNode route : routes) {
 			if (route instanceof RouteRelation.Pitch) {

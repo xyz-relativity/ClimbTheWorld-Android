@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RunWith(RobolectricTestRunner.class)
@@ -242,6 +243,9 @@ public class RouteWayTest {
 
 		// A tap opens the way, which the display filters test, and so does its top.
 		assertSame(route.details, start.routes.get(0));
+		assertEquals(1, start.pins.size());
+		assertEquals("Spigolo Bonatti", start.pins.get(0).getName());
+		assertFalse(start.pins.get(0) instanceof RouteStandIn);
 		assertEquals(Collections.singletonList(route.details), RouteStandIn.filteredBy(start));
 		assertEquals(1364017078L, route.details.osmID);
 		assertEquals("way", route.details.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE));
@@ -285,23 +289,55 @@ public class RouteWayTest {
 	}
 
 	@Test
-	public void routesStartingAtTheSameBareNodeShowTheSameOne() throws JSONException {
+	public void routesStartingAtTheSameBareNodeShareItsStart() throws JSONException {
 		OsmNode start = node(1, LATITUDE, LONGITUDE, new JSONObject()
 				.put("climbing", "route_bottom").put("sport", "climbing"));
-		OsmNode leftTop = node(2, 46.2261, -73.7404, new JSONObject());
-		OsmNode rightTop = node(3, 46.2261, -73.7402, new JSONObject());
-		RouteWay.Start left = RouteWay.fromWay(wayWithId(20, routeWayTags().put("name", "Left"),
-				start, leftTop), nodes).start;
-		RouteWay.Start right = RouteWay.fromWay(wayWithId(10, routeWayTags()
-				.put("name", "Right"), start, rightTop), nodes).start;
+		OsmNode top = node(2, 46.2261, -73.7404, new JSONObject());
+		RouteWay.Start hard = startOf(30, "Hard", "7", start, top);
+		RouteWay.Start easy = startOf(40, "Easy", "5", start, top);
+		RouteWay.Start alsoEasy = startOf(20, "Also easy", "5", start, top);
+		RouteWay.Start ungraded = startOf(10, "Ungraded", null, start, top);
 
-		// The way of the lowest ID, whatever the order.
-		assertSame(right, left.kept(right));
-		assertSame(right, right.kept(left));
-		Map<Long, RouteWay.Start> starts = RouteWay.Start.byNode(Arrays.asList(left, right));
-		assertEquals(Collections.singleton(1L), starts.keySet());
-		assertSame(right, starts.get(1L));
-		assertSame(right, RouteWay.Start.byNode(Arrays.asList(right, left)).get(1L));
+		// The easiest first, of a grade by the ID of the way, and those of no grade last,
+		// whatever the order they come in.
+		List<String> expected = Arrays.asList("Also easy", "Easy", "Hard", "Ungraded");
+		for (List<RouteWay.Start> order : Arrays.asList(
+				Arrays.asList(hard, easy, alsoEasy, ungraded),
+				Arrays.asList(ungraded, alsoEasy, easy, hard))) {
+			Map<Long, RouteWay.Start> starts = RouteWay.Start.byNode(order);
+			assertEquals(Collections.singleton(1L), starts.keySet());
+			RouteWay.Start shared = starts.get(1L);
+			assertEquals(expected, names(shared.pins));
+			assertEquals(expected, names(shared.routes));
+			assertEquals("way", shared.routes.get(0).jsonNodeInfo.optString("type"));
+			// The start itself is the node, as the pin of the first.
+			assertEquals(1L, shared.getID());
+			assertEquals("Also easy", shared.getName());
+			assertEquals(Arrays.asList(0, 2), shared.shownPins(
+					route -> route.getName().startsWith("A") || route.getName().equals("Hard")));
+		}
+
+		// A route already there brings nothing.
+		assertSame(hard, hard.with(hard));
+		RouteWay.Start both = hard.with(easy);
+		assertSame(both, both.with(startOf(30, "Hard", "7", start, top)));
+	}
+
+	private RouteWay.Start startOf(long wayId, String name, String grade, OsmNode... path)
+			throws JSONException {
+		JSONObject tags = routeWayTags().put("name", name);
+		if (grade != null) {
+			tags.put("climbing:grade:uiaa", grade);
+		}
+		return RouteWay.fromWay(wayWithId(wayId, tags, path), nodes).start;
+	}
+
+	private static List<String> names(List<GeoNode> nodes) {
+		List<String> result = new ArrayList<>();
+		for (GeoNode node : nodes) {
+			result.add(node.getName());
+		}
+		return result;
 	}
 
 	private static OsmCollectionEntity wayWithId(long id, JSONObject tags, OsmNode... path)

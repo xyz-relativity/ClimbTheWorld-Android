@@ -101,22 +101,23 @@ public class RouteLines {
 		return stale;
 	}
 
-	// Whether a tap on either opens the same route, as it is now, and their pins draw alike.
+	// Whether a tap on either opens the same routes, as they are now, and their pins draw alike.
 	private static boolean sameRoutes(RouteWay.Start earlier, RouteWay.Start loaded) {
-		return earlier.toJSONString().equals(loaded.toJSONString())
-				&& earlier.routes.get(0).toJSONString().equals(
-				loaded.routes.get(0).toJSONString());
+		return sameNodes(earlier.routes, loaded.routes) && sameNodes(earlier.pins, loaded.pins);
 	}
 
 	// Whether a tap on either opens the same routes, as they are now, and their pins draw alike.
 	private static boolean sameRoutes(RouteWay.Top earlier, RouteWay.Top loaded) {
-		if (earlier.routes.size() != loaded.routes.size()
-				|| !earlier.cellGrades().equals(loaded.cellGrades())) {
+		return earlier.cellGrades().equals(loaded.cellGrades())
+				&& sameNodes(earlier.routes, loaded.routes);
+	}
+
+	private static boolean sameNodes(List<GeoNode> earlier, List<GeoNode> loaded) {
+		if (earlier.size() != loaded.size()) {
 			return false;
 		}
-		for (int index = 0; index < earlier.routes.size(); index++) {
-			if (!earlier.routes.get(index).toJSONString().equals(
-					loaded.routes.get(index).toJSONString())) {
+		for (int index = 0; index < earlier.size(); index++) {
+			if (!earlier.get(index).toJSONString().equals(loaded.get(index).toJSONString())) {
 				return false;
 			}
 		}
@@ -185,8 +186,8 @@ public class RouteLines {
 
 	/**
 	 * @return the starts that are pinned, of the routes of their own mapped as a way whose
-	 * bottom has no pin of its own, one for each node, see RouteWay.Start.kept; none where a
-	 * route relation starts
+	 * bottom has no pin of its own, one for each node, of all the routes starting there, see
+	 * RouteWay.Start.byNode; none where a route relation starts
 	 */
 	public Collection<RouteWay.Start> getStarts() {
 		return starts.values();

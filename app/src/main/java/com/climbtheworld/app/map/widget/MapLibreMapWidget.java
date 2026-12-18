@@ -59,6 +59,7 @@ import com.climbtheworld.app.map.DisplayableGeoNode;
 import com.climbtheworld.app.map.marker.MarkerUtils;
 import com.climbtheworld.app.map.marker.NodeDisplayFilters;
 import com.climbtheworld.app.map.marker.PoiMarkerDrawable;
+import com.climbtheworld.app.map.marker.RouteStartPins;
 import com.climbtheworld.app.map.model.MapBounds;
 import com.climbtheworld.app.map.model.MapCameraState;
 import com.climbtheworld.app.map.model.MapCoordinate;
@@ -75,6 +76,7 @@ import com.climbtheworld.app.map.widget.climbing.PinZoomWindows;
 import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.map.widget.climbing.RouteStandIn;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.navigate.widgets.CompassBlur;
 import com.climbtheworld.app.navigate.widgets.CompassStatusBadge;
@@ -141,6 +143,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
 import needle.UiRelatedTask;
@@ -308,6 +311,9 @@ public class MapLibreMapWidget {
 	// before POI_RENDER_MIN_ZOOM_LEVEL or after: the nodes of a crag or area show from where it
 	// hands over to them, see PinZoomWindows and poiMinZooms.
 	private volatile Map<Long, Float> loadedPoiMinZooms = Collections.emptyMap();
+	// The numbers of the routes in their crags as of the last load, which the pins of a start
+	// show each, see preparePoiFeature.
+	private volatile RouteNumbers loadedRouteNumbers = RouteNumbers.NONE;
 	private MapLibreMap map;
 	private UiRelatedTask<Boolean> updateTask;
 	private int markerRenderGeneration;
@@ -384,6 +390,9 @@ public class MapLibreMapWidget {
 			DownloadProgressListener.onEachDone(this::onDownloaded);
 	// Draws the bookmarks anew once they changed, see onBookmarksChanged.
 	private final Runnable bookmarksChanged = this::onBookmarksChanged;
+	// Draws the pins anew once one of a start stepped to another route, here or in another
+	// view, see RouteStartPicks.
+	private final Runnable startPicked = this::renderMarkers;
 	private MapLibreMap.CancelableCallback buttonAnimation;
 	private RotationMode rotationMode;
 
@@ -420,6 +429,7 @@ public class MapLibreMapWidget {
 		mapView.getMapAsync(this::onMapReady);
 		DownloadService.addListener(downloads);
 		Bookmarks.addListener(parent, bookmarksChanged);
+		RouteStartPicks.shared().addListener(startPicked);
 	}
 
 	private void onDownloaded() {
@@ -487,7 +497,7 @@ public class MapLibreMapWidget {
 	 * PinZoomWindows.Result.wayZoom: its top goes with it, as a crag often lists only where the
 	 * route starts. A route relation shows its start, its top and the anchors between its
 	 * pitches with the last of its pitches. A top several routes end at shows with the first of
-	 * them to show.
+	 * them to show, and so does a start several routes start at.
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 */
@@ -513,8 +523,10 @@ public class MapLibreMapWidget {
 		// The anchors between the pitches of each route relation, see addPitchAnchors, by the
 		// marker ID of its start.
 		Map<Long, Set<Long>> relationAnchors = new HashMap<>();
-		// The zoom of each top, of the routes it is the pin of, see addRouteWay.
+		// The zoom of each top, of the routes it is the pin of, see addRouteWay, and of each
+		// start, of the routes starting there.
 		Map<Long, Float> topZooms = new HashMap<>();
+		Map<Long, Float> startZooms = new HashMap<>();
 		for (ClimbingGeometryBuilder.GeometrySpec geometry : geometries) {
 			if (geometry.route == null) {
 				continue;
@@ -528,8 +540,12 @@ public class MapLibreMapWidget {
 					relationAnchors.computeIfAbsent(startId, start -> new HashSet<>())
 							.add(markerId(geometry.route.bottom));
 				}
+			} else if (geometry.route.start != null) {
+				// The start of the routes at its bottom, see addRouteWay.
+				startZooms.merge(markerId(geometry.route.bottom), geometry.minZoom, Math::min);
+				topZooms.merge(markerId(geometry.route.top), geometry.minZoom, Math::min);
 			} else {
-				// Its bottom, its own pin or the start of the route, see addRouteWay.
+				// Its bottom, with a pin of its own.
 				result.put(markerId(geometry.route.bottom), geometry.minZoom);
 				topZooms.merge(markerId(geometry.route.top), geometry.minZoom, Math::min);
 			}
@@ -544,6 +560,7 @@ public class MapLibreMapWidget {
 						nodeZooms.getOrDefault(topId, relationZoom.getValue())), Math::min);
 			}
 		}
+		result.putAll(startZooms);
 		result.putAll(topZooms);
 		return result;
 	}
@@ -586,11 +603,35 @@ public class MapLibreMapWidget {
 				DisplayableGeoNode poi = renderedPois.get(poiId);
 				// The top of a route, and the start of a route relation or of a route way whose
 				// bottom has no pin of its own, leave the details to the route, as in the AR
-				// view. The top of several routes lists them, see
+				// view. The pin of the routes starting at such a bottom shows one of them, with
+				// arrows beside its head to step to the others and their heads stacked behind its
+				// own, see RouteStartPins: a tap beside the head steps, one on the stack lists
+				// them, any other opens the route shown, faded out by the display filters or not,
+				// as any pin. The top of several routes lists them, see
 				// NodeDialogBuilder.showNodeInfoDialog; an editor, which takes the taps to add
 				// what is tapped, cannot tell which of them is meant, and has no use for a
 				// pitch of a route relation, which the anchor it starts from opens.
-				if (poi != null && poi.geoNode instanceof RouteStandIn) {
+				if (poi != null && poi.geoNode instanceof RouteWay.Start) {
+					RouteWay.Start start = (RouteWay.Start) poi.geoNode;
+					Predicate<GeoNode> steppable = route -> !isGhost(route);
+					RouteStartPicks.Shown shown = RouteStartPicks.shared().shown(start, steppable);
+					PointF node = map.getProjection().toScreenLocation(
+							new LatLng(start.decimalLatitude, start.decimalLongitude));
+					RouteStartPins.Tap tap = RouteStartPins.tapAt(screenPoint.x - node.x,
+							node.y - screenPoint.y, shown);
+					if (RouteStartPicks.shared().step(start, steppable, tap.direction())) {
+						return true;
+					}
+					if (tap == RouteStartPins.Tap.LIST) {
+						if (onPoiClickListener != null) {
+							return true;
+						}
+						poi = new DisplayableGeoNode(start, !isGhost(start));
+					} else {
+						GeoNode route = start.routes.get(shown.index());
+						poi = new DisplayableGeoNode(route, !isGhost(route));
+					}
+				} else if (poi != null && poi.geoNode instanceof RouteStandIn) {
 					List<GeoNode> routes = ((RouteStandIn) poi.geoNode).routes;
 					if (routes.size() == 1 && !(routes.get(0) instanceof RouteRelation.Pitch)) {
 						poi = new DisplayableGeoNode(routes.get(0), poi.isShowPoiInfoDialog());
@@ -1434,18 +1475,15 @@ public class MapLibreMapWidget {
 					loaded |= !routeRelations.isEmpty();
 					Map<Long, RouteRelation> pitchRoutes = RouteRelation.byPitch(routeRelations);
 					// Pins only show close in, and numbering every crag of a wide view is costly.
-					Map<Long, Integer> routeNumbers = visibleZoom >= MapZoomLevels.CRAG_MIN
-							? RouteNumbers.load(parent, loadBounds, data) : Collections.emptyMap();
+					RouteNumbers routeNumbers = visibleZoom >= MapZoomLevels.CRAG_MIN
+							? RouteNumbers.load(parent, loadBounds, data) : RouteNumbers.NONE;
 					if (isCanceled()) {
 						return false;
 					}
 					for (DisplayableGeoNode poi : visiblePois.values()) {
-						// Only nodes take route numbers. A way's negative marker ID is not enough
-						// to tell, as nodes created in the app have negative IDs too.
-						Integer routeNumber = isNode(poi.geoNode)
-								? routeNumbers.get(poi.geoNode.osmID) : null;
-						poi.setRouteNumber(routeNumber != null ? routeNumber : 0);
+						poi.setRouteNumber(routeNumbers.of(poi.geoNode));
 					}
+					loadedRouteNumbers = routeNumbers;
 					loadedPitchRoutes = pitchRoutes;
 					pendingClimbingGeometry = climbingGeometry;
 					for (ClimbingGeometryBuilder.GeometrySpec geometry : pendingClimbingGeometry) {
@@ -1602,17 +1640,17 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Pins the start of a route mapped as a way, see RouteWay.Start: in place of the top of other
-	 * routes on the same node, as a pin of a node of its own would be, and of one of them where
-	 * several routes start at the node, see RouteWay.Start.kept. A route relation starting there
-	 * keeps its pin.
+	 * routes on the same node, as a pin of a node of its own would be, and with the routes
+	 * starting there too, whose pin steps through them, see RouteStartPins. A route relation
+	 * starting there keeps its pin.
 	 */
 	private static void addStart(Map<Long, DisplayableGeoNode> pois, RouteWay.Start start) {
 		long markerId = markerId(start);
 		DisplayableGeoNode pinned = pois.get(markerId);
 		if (pinned != null && pinned.geoNode instanceof RouteWay.Start) {
-			RouteWay.Start kept = ((RouteWay.Start) pinned.geoNode).kept(start);
-			if (kept != pinned.geoNode) {
-				pois.put(markerId, new DisplayableGeoNode(kept));
+			RouteWay.Start merged = ((RouteWay.Start) pinned.geoNode).with(start);
+			if (merged != pinned.geoNode) {
+				pois.put(markerId, new DisplayableGeoNode(merged));
 			}
 		} else if (pinned == null || pinned.geoNode instanceof RouteWay.Top) {
 			pois.put(markerId, new DisplayableGeoNode(start));
@@ -2028,13 +2066,28 @@ public class MapLibreMapWidget {
 	private void preparePoiFeature(DisplayableGeoNode poi, Set<String> registeredImages,
 	                               PreparedPins prepared) {
 		poi.setGhost(isGhost(poi.geoNode));
-		String iconKey = poiIconKey(poi);
+		// The routes starting at a node with no pin of their own show the pin of one of them
+		// there, with arrows to the others the display filters let through and their heads
+		// stacked behind its own, see RouteStartPicks; faded out once they let none through.
+		RouteWay.Start start = null;
+		DisplayableGeoNode startPin = null;
+		RouteStartPicks.Shown shown = null;
+		if (poi.geoNode instanceof RouteWay.Start) {
+			start = (RouteWay.Start) poi.geoNode;
+			shown = RouteStartPicks.shared().shown(start, route -> !isGhost(route));
+			startPin = RouteStartPins.pinOf(start, shown.index(), this::isGhost,
+					loadedRouteNumbers);
+		}
+		String iconKey = startPin != null ? startIconKey(start, startPin, shown)
+				: poiIconKey(poi);
 		String imageId = poiImageId(poi, iconKey);
 		if (!registeredImages.contains(imageId) && !prepared.newImages.containsKey(imageId)) {
 			Bitmap bitmap = poiBitmaps.get(iconKey);
 			if (bitmap == null) {
-				Drawable drawable = new PoiMarkerDrawable(parent, poi,
-						PoiMarkerDrawable.PinShape.slim).getDrawable();
+				Drawable drawable = startPin != null
+						? RouteStartPins.getDrawable(parent, start, startPin, shown)
+						: new PoiMarkerDrawable(parent, poi, PoiMarkerDrawable.PinShape.slim)
+						.getDrawable();
 				bitmap = bitmapFromDrawable(drawable);
 				poiBitmaps.put(iconKey, bitmap);
 			}
@@ -2182,6 +2235,22 @@ public class MapLibreMapWidget {
 				+ "|" + ClimbingRouteCounter.pinGradesKey(poi.geoNode.pinGrades)
 				+ "|" + poi.geoNode.getKey(ClimbingTags.KEY_LENGTH)
 				+ "|" + poi.geoNode.getLevelId(ClimbingTags.KEY_GRADE_TAG);
+	}
+
+	/**
+	 * What the pin of a start is drawn from, see RouteStartPins and poiIconKey.
+	 */
+	static String startIconKey(RouteWay.Start start, DisplayableGeoNode pin,
+	                           RouteStartPicks.Shown shown) {
+		StringBuilder key = new StringBuilder("start")
+				.append(poiIconKey(pin));
+		// The grades of the heads stacked behind, which give their colours, and with them the
+		// arrows.
+		for (int behind : shown.behind()) {
+			key.append('|').append(start.pins.get(behind)
+					.getLevelId(ClimbingTags.KEY_GRADE_TAG));
+		}
+		return key.toString();
 	}
 
 	/**
@@ -2748,6 +2817,7 @@ public class MapLibreMapWidget {
 	public void onDestroy() {
 		DownloadService.removeListener(downloads);
 		Bookmarks.removeListener(bookmarksChanged);
+		RouteStartPicks.shared().removeListener(startPicked);
 		destroyed = true;
 		map = null;
 		styleLoaded = false;

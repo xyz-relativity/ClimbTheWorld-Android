@@ -246,6 +246,46 @@ public class RouteLineTest {
 	}
 
 	@Test
+	public void routesStartingAtTheSameBareNodeShareItsPinAsOnTheMap() throws JSONException {
+		OsmNode bare = node(5, 46.2258, -73.7403, new JSONObject()
+				.put("climbing", "route_bottom").put("sport", "climbing"));
+		OsmNode leftTop = node(6, 46.2261, -73.7404, new JSONObject());
+		OsmNode rightTop = node(7, 46.2261, -73.7402, new JSONObject());
+		RouteLine hard = RouteLine.fromWay(wayWithId(10, routeWayTags().put("name", "Hard")
+				.put("climbing:grade:uiaa", "7"), bare, rightTop), nodes);
+		RouteLine easy = RouteLine.fromWay(wayWithId(20, routeWayTags().put("name", "Easy")
+				.put("climbing:grade:uiaa", "5"), bare, leftTop), nodes);
+		RouteLines routeLines = new RouteLines();
+		routeLines.setRoutes(Arrays.asList(hard, easy), Collections.emptyList());
+
+		// One start, of both, the easiest first; each its own top.
+		assertEquals(1, routeLines.getStarts().size());
+		RouteWay.Start shared = routeLines.getStarts().iterator().next();
+		assertEquals(bare.osmID, shared.getID());
+		assertEquals(Arrays.asList(easy.way.details, hard.way.details), shared.routes);
+		assertSame(hard.top, routeLines.getTop(rightTop.osmID));
+		assertSame(easy.top, routeLines.getTop(leftTop.osmID));
+
+		// Loaded again as they were, it keeps its pin; once one more route starts there, it
+		// goes, to be drawn with it.
+		assertTrue(routeLines.setRoutes(Arrays.asList(easy, hard), Collections.emptyList())
+				.isEmpty());
+		RouteLine another = RouteLine.fromWay(wayWithId(30, routeWayTags()
+				.put("name", "Another"), bare, leftTop), nodes);
+		List<GeoNode> stale = routeLines.setRoutes(Arrays.asList(easy, hard, another),
+				Collections.emptyList());
+		assertTrue(stale.contains(shared));
+		assertEquals(3, routeLines.getStarts().iterator().next().routes.size());
+	}
+
+	private static OsmCollectionEntity wayWithId(long id, JSONObject tags, OsmNode... path)
+			throws JSONException {
+		OsmCollectionEntity way = way(tags, path);
+		way.jsonNodeInfo.put("id", id);
+		return new OsmCollectionEntity(way.jsonNodeInfo);
+	}
+
+	@Test
 	public void laidOutAroundTheObserverOnce() throws JSONException {
 		RouteLine route = RouteLine.fromWay(way(routeWayTags(), bottom(), top()), nodes);
 		RouteLines routeLines = new RouteLines();

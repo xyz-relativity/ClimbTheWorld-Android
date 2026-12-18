@@ -949,7 +949,8 @@ public class NodeDialogBuilder {
 
 	public static void showNodeInfoDialog(final AppCompatActivity parent, final GeoNode shown) {
 		// The top of a route, and the start of a route relation, leave the details to the route.
-		// The top of several routes lists them, for the user to pick one.
+		// The top of several routes lists them, for the user to pick one, and so does the start
+		// of several, where no pin of one of them was tapped, see RouteWay.Start.
 		List<GeoNode> routes = RouteStandIn.routesOf(shown);
 		if (routes.size() > 1) {
 			ClusterDialogBuilder.showRouteTopDialog(parent, shown, routes);

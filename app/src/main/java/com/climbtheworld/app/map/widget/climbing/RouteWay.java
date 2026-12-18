@@ -13,51 +13,115 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * A route mapped as a way from its bottom to its top (climbing=route), which the map and the AR
  * view draw as a line in the colour of its grade, up to the anchor pin at its top, which has
  * a cell in that colour too. The grade and the other details of the route are on its bottom, see
  * route_top_note, or else on the way. A bottom with no pin of its own, as the OSM wiki maps it, a
- * bare route_bottom node with the details on the way, has the pin of the route, see Start.
+ * bare route_bottom node with the details on the way, has the pin of the route, see Start, which
+ * steps to the other routes starting there.
  */
 public final class RouteWay {
 	/**
-	 * The start of a route whose bottom has no pin of its own, as a POI: that node carrying the
-	 * details of the way, so its pin shows the route there and takes its number in the crag, as
-	 * RouteRelation.Start does for a route relation. A tap opens the way.
+	 * The start of the routes whose bottom has no pin of its own, at a node, as a POI: the pin of
+	 * each of them, that node carrying the details of its way, so the pin shows the route there
+	 * and takes its number in the crag, as RouteRelation.Start does for a route relation. The
+	 * routes starting at the same node share one pin, which shows one of them and steps to the
+	 * others in the order of pins, see RouteStartPicks and RouteStartPins; a tap on it opens the
+	 * way of the one it shows.
 	 */
 	public static final class Start extends RouteStandIn {
-		Start(JSONObject jsonNodeInfo, GeoNode route) {
-			super(jsonNodeInfo, Collections.singletonList(route));
+		// The easiest first, those of no known grade last, and of a grade by the ID of their way,
+		// so the same in every view whatever order the routes were loaded in.
+		private static final Comparator<StartPin> ORDER = Comparator
+				.comparing((StartPin pin) -> pin.grade() < 0)
+				.thenComparingInt(StartPin::grade)
+				.thenComparingLong(pin -> pin.route().osmID);
+
+		// The pin of each of the routes, in their order, see ORDER: the node with the details of
+		// its way. The start itself is the node with those of the first.
+		public final List<GeoNode> pins;
+
+		Start(JSONObject pinInfo, GeoNode route) {
+			this(pinInfo, Collections.singletonList(route),
+					Collections.singletonList(new GeoNode(pinInfo)));
+		}
+
+		private Start(JSONObject jsonNodeInfo, List<GeoNode> routes, List<GeoNode> pins) {
+			super(jsonNodeInfo, routes);
+			this.pins = Collections.unmodifiableList(pins);
 		}
 
 		/**
-		 * Several routes can start at the same node, which has the pin of one of them: that of
-		 * the way of the lowest ID, so the same in every view whatever order they were loaded
-		 * in. The others show their line and their top.
-		 *
-		 * @param other the start of another route at the same node
-		 * @return the one of the two whose pin the node has
+		 * @return the start of the routes of both, which start at the same node; this one when
+		 * the other brings no route of its own
 		 */
-		public Start kept(Start other) {
-			return other.routes.get(0).osmID < routes.get(0).osmID ? other : this;
+		public Start with(Start other) {
+			List<StartPin> merged = new ArrayList<>();
+			List<GeoNode> mergedRoutes = new ArrayList<>(routes);
+			for (int index = 0; index < routes.size(); index++) {
+				merged.add(new StartPin(routes.get(index), pins.get(index)));
+			}
+			for (int index = 0; index < other.routes.size(); index++) {
+				GeoNode route = other.routes.get(index);
+				if (!holds(mergedRoutes, route)) {
+					mergedRoutes.add(route);
+					merged.add(new StartPin(route, other.pins.get(index)));
+				}
+			}
+			if (merged.size() == routes.size()) {
+				return this;
+			}
+			merged.sort(ORDER);
+			List<GeoNode> sortedRoutes = new ArrayList<>();
+			List<GeoNode> sortedPins = new ArrayList<>();
+			for (StartPin pin : merged) {
+				sortedRoutes.add(pin.route());
+				sortedPins.add(pin.pin());
+			}
+			return new Start(sortedPins.get(0).jsonNodeInfo, sortedRoutes, sortedPins);
 		}
 
 		/**
-		 * @return the start each node has the pin of, see kept, by the ID of the node, in the
-		 * order of their first route
+		 * @param shown whether a route shows, by its details
+		 * @return the indexes of the pins of the routes that show, in pins and routes, in order
+		 */
+		public List<Integer> shownPins(Predicate<GeoNode> shown) {
+			List<Integer> result = new ArrayList<>();
+			for (int index = 0; index < routes.size(); index++) {
+				if (shown.test(routes.get(index))) {
+					result.add(index);
+				}
+			}
+			return result;
+		}
+
+		/**
+		 * One start for each node: the routes starting at the same node share it, and its pin.
+		 *
+		 * @param starts the starts of the routes, each of its own route
+		 * @return the starts by the ID of their node, in the order of their first route
 		 */
 		public static Map<Long, Start> byNode(Iterable<Start> starts) {
 			Map<Long, Start> result = new LinkedHashMap<>();
 			for (Start start : starts) {
-				result.merge(start.getID(), start, Start::kept);
+				result.merge(start.getID(), start, Start::with);
 			}
 			return result;
+		}
+
+		private record StartPin(GeoNode route, GeoNode pin) {
+			// That of the pin, under 0 for none known.
+			int grade() {
+				return pin.getLevelId(ClimbingTags.KEY_GRADE_TAG);
+			}
 		}
 	}
 
@@ -150,20 +214,6 @@ public final class RouteWay {
 					: new Top(jsonNodeInfo, merged, mergedGrades);
 		}
 
-		// A route mapped as a way and a route relation may share an ID.
-		private static boolean holds(List<GeoNode> routes, GeoNode route) {
-			for (GeoNode held : routes) {
-				if (held.osmID == route.osmID && osmType(held).equals(osmType(route))) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		private static String osmType(GeoNode route) {
-			return route.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE);
-		}
-
 		/**
 		 * One top for each node: several routes ending at the same node share its anchor, and so
 		 * its pin.
@@ -184,7 +234,8 @@ public final class RouteWay {
 	// Whether the bottom has a pin of its own, which the top goes with.
 	public final boolean bottomPinned;
 	// The pin of the route at its bottom when the bottom has none of its own, null when it has:
-	// for a route of its own, as a pitch of a route relation goes with the relation.
+	// for a route of its own, as a pitch of a route relation goes with the relation. The routes
+	// starting at the same node share one, see Start.byNode.
 	public final Start start;
 	// What holds the details of the route, which its pins open and the display filters test: its
 	// bottom when it has a pin of its own, or else the way, at its bottom.
@@ -332,6 +383,21 @@ public final class RouteWay {
 		OsmNode lastNode = nodes.apply(last);
 		return firstNode != null && isRouteTop(firstNode)
 				&& (lastNode == null || !isRouteTop(lastNode)) ? last : first;
+	}
+
+	// Whether the routes hold the route: a route mapped as a way and a route relation may share
+	// an ID.
+	private static boolean holds(List<GeoNode> routes, GeoNode route) {
+		for (GeoNode held : routes) {
+			if (held.osmID == route.osmID && osmType(held).equals(osmType(route))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String osmType(GeoNode route) {
+		return route.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE);
 	}
 
 	static boolean isRouteTop(OsmNode node) {

@@ -16,6 +16,7 @@ import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
 import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
 import com.climbtheworld.app.map.widget.climbing.RouteStandIn;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.sensors.camera.VirtualCamera;
 import com.climbtheworld.app.storage.CachedDataManager;
@@ -115,6 +116,9 @@ public class AugmentedRealityScene {
 			DownloadProgressListener.onEachDone(this::onDownloaded);
 	// Shows the bookmarks anew once they changed, while only they show, see onBookmarksChanged.
 	private final Runnable bookmarksChanged = this::onBookmarksChanged;
+	// Draws the pins of the starts anew once one stepped to another route, here or on another
+	// view, see RouteStartPicks.
+	private final Runnable startPicked = this::onStartPicked;
 	// Whether the next POI load reads them all anew, rather than only those not held yet, as a
 	// download may have changed the ones held, see refreshPois.
 	private boolean reloadHeldPois;
@@ -156,6 +160,10 @@ public class AugmentedRealityScene {
 		// Shared with the other scenes alive, and with the next one, see onDestroy.
 		this.terrainElevation = TerrainElevation.acquireShared(activity);
 		this.arViewManager = new AugmentedRealityViewManager(container, camera);
+		// The routes of a start the display filters leave out show no pin there, see
+		// RouteWay.Start.
+		arViewManager.setRouteFilter(route -> displayFilters == null
+				|| displayFilters.matches(route));
 		this.climbingHullView = container.findViewById(R.id.climbingHulls);
 		this.routeLineView = container.findViewById(R.id.routeLines);
 		// Sized to the view once laid out, and again whenever its size changes, as when the
@@ -171,6 +179,7 @@ public class AugmentedRealityScene {
 		loadSettings();
 		DownloadService.addListener(downloads);
 		Bookmarks.addListener(activity, bookmarksChanged);
+		RouteStartPicks.shared().addListener(startPicked);
 	}
 
 	private static boolean isInBoundingBox(GeoNode poi, double centerLatitude,
@@ -243,6 +252,7 @@ public class AugmentedRealityScene {
 			TerrainElevation.releaseShared();
 			DownloadService.removeListener(downloads);
 			Bookmarks.removeListener(bookmarksChanged);
+			RouteStartPicks.shared().removeListener(startPicked);
 		}
 	}
 
@@ -369,6 +379,12 @@ public class AugmentedRealityScene {
 	 * While only the bookmarked show, draws them anew after a bookmark was set or cleared, or
 	 * they were first loaded, with the crag and area pins counting them again.
 	 */
+	private void onStartPicked() {
+		if (!destroyed) {
+			arViewManager.redrawStarts(activity);
+		}
+	}
+
 	private void onBookmarksChanged() {
 		if (destroyed || !configs.getBoolean(Configs.ConfigKey.filterBookmarked)) {
 			return;
@@ -583,7 +599,7 @@ public class AugmentedRealityScene {
 
 		Constants.DB_EXECUTOR
 				.execute(new UiRelatedTask<List<ClimbingHull>>() {
-					private Map<Long, Integer> routeNumbers;
+					private RouteNumbers routeNumbers;
 					private List<RouteRelation> relations;
 					private List<RouteLine> routes;
 
@@ -872,7 +888,8 @@ public class AugmentedRealityScene {
 				}
 
 				// A route mapped as a way whose bottom has no pin of its own shows a route pin
-				// there, as a route relation does at its start, see RouteWay.Start.
+				// there, as a route relation does at its start, which steps to the others
+				// starting there that show, see RouteWay.Start. It shows along with any of them.
 				for (RouteWay.Start start : routeLines.getStarts()) {
 					long startId = start.getID();
 					if (!Objects.equals(leftOutNodeId, startId) && isRouteShown(start)
