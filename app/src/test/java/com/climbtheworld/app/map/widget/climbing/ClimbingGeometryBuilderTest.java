@@ -176,9 +176,9 @@ public class ClimbingGeometryBuilderTest {
 		assertEquals(MapZoomLevels.POI_AND_ROUTE_MIN, geometries.get(0).minZoom, 0);
 		assertEquals(EMPTY_FEATURE_COLLECTION,
 				builder.buildWayGeoJson(geometries, MapZoomLevels.POI_AND_ROUTE_MIN - 0.01,
-						geometry -> false));
+						geometry -> false, geometry -> false));
 		assertTrue(builder.buildWayGeoJson(geometries, MapZoomLevels.POI_AND_ROUTE_MIN,
-				geometry -> false).contains("LineString"));
+				geometry -> false, geometry -> false).contains("LineString"));
 	}
 
 	@Test
@@ -194,7 +194,7 @@ public class ClimbingGeometryBuilderTest {
 
 		assertSame(route, geometries.get(0).route);
 		String geoJson = builder.buildWayGeoJson(geometries, MapZoomLevels.POI_AND_ROUTE_MIN,
-				geometry -> false);
+				geometry -> false, geometry -> false);
 		assertTrue(geoJson, geoJson.contains("{\"color\":\""
 				+ rgba(ColorUtils.setAlphaComponent(route.color, DisplayableGeoNode.LINE_ALPHA))
 				+ "\",\"casingColor\":\"" + rgba(DisplayableGeoNode.LINE_CASING_COLOR) + "\"}"));
@@ -214,14 +214,39 @@ public class ClimbingGeometryBuilderTest {
 				.put("leisure", "sports_centre")), route.path);
 
 		String geoJson = builder.buildWayGeoJson(geometries, MapZoomLevels.POI_AND_ROUTE_MIN,
-				geometry -> true);
+				geometry -> true, geometry -> true);
 		int hidden = DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN;
+		// As a ghost, however it fades as one of the others of its start.
 		assertTrue(geoJson, geoJson.contains("{\"color\":\"" + rgba(ColorUtils.setAlphaComponent(
 				route.color, DisplayableGeoNode.LINE_ALPHA * hidden / 255))
 				+ "\",\"casingColor\":\"" + rgba(ColorUtils.setAlphaComponent(
 				DisplayableGeoNode.LINE_CASING_COLOR,
 				Color.alpha(DisplayableGeoNode.LINE_CASING_COLOR) * hidden / 255)) + "\"}"));
 		// Only route lines fade with their pins.
+		assertTrue(geoJson, geoJson.contains("{\"color\":\"" + rgba(0xee3c3c3c) + "\"}"));
+	}
+
+	@Test
+	public void otherRouteOfAStartFadesLessThanAGhost() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		OsmCollectionEntity way = routeWay(nodes);
+		RouteWay route = ClimbingGeometryBuilder.toRouteWay(way, nodes);
+		List<ClimbingGeometryBuilder.GeometrySpec> geometries = new ArrayList<>();
+		builder.addGeometry(geometries, way, route.path, -1, route);
+		builder.addGeometry(geometries, way(2L, new JSONObject()
+				.put("sport", "climbing")
+				.put("leisure", "sports_centre")), route.path);
+
+		String geoJson = builder.buildWayGeoJson(geometries, MapZoomLevels.POI_AND_ROUTE_MIN,
+				geometry -> false, geometry -> true);
+		float fade = DisplayableGeoNode.LINE_OTHER_ROUTE_ALPHA;
+		assertTrue(geoJson, geoJson.contains("{\"color\":\"" + rgba(ColorUtils.setAlphaComponent(
+				route.color, Math.round(DisplayableGeoNode.LINE_ALPHA * fade)))
+				+ "\",\"casingColor\":\"" + rgba(ColorUtils.setAlphaComponent(
+				DisplayableGeoNode.LINE_CASING_COLOR,
+				Math.round(Color.alpha(DisplayableGeoNode.LINE_CASING_COLOR) * fade))) + "\"}"));
+		assertTrue(fade > DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN / 255f);
+		// Only route lines.
 		assertTrue(geoJson, geoJson.contains("{\"color\":\"" + rgba(0xee3c3c3c) + "\"}"));
 	}
 

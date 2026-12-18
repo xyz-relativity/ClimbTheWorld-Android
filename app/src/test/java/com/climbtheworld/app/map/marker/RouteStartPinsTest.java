@@ -60,47 +60,55 @@ public class RouteStartPinsTest {
 		// Three routes: the one shown in the middle, the next on the right, the one before it
 		// on the left.
 		assertCells(RouteStartPins.bandCells(3),
-				0, -55 / 3f, 55 / 3f,
-				1, 55 / 3f, 55,
-				2, -55, -55 / 3f);
+				0, -55 / 3f, 55 / 3f, 1,
+				1, 55 / 3f, 55, 1,
+				2, -55, -55 / 3f, 1);
 	}
 
 	@Test
-	public void theRouteFarthestRoundIsHalfAtEachEnd() {
+	public void theRouteFarthestRoundIsHalfAtEachEndAndHalfAsTall() {
 		// Four: the third from the one shown is as far round the wheel either way.
 		assertCells(RouteStartPins.bandCells(4),
-				0, -13.75f, 13.75f,
-				1, 13.75f, 41.25f,
-				2, -55, -41.25f,
-				2, 41.25f, 55,
-				3, -41.25f, -13.75f);
+				0, -13.75f, 13.75f, 1,
+				1, 13.75f, 41.25f, 1,
+				2, -55, -41.25f, 0.5f,
+				2, 41.25f, 55, 0.5f,
+				3, -41.25f, -13.75f, 1);
 		// Two: the other is either side of it.
 		assertCells(RouteStartPins.bandCells(2),
-				0, -27.5f, 27.5f,
-				1, -55, -27.5f,
-				1, 27.5f, 55);
+				0, -27.5f, 27.5f, 1,
+				1, -55, -27.5f, 0.5f,
+				1, 27.5f, 55, 0.5f);
 	}
 
 	@Test
 	public void theCellsCoverTheBandOnceHoweverManyTheRoutes() {
 		for (int count = 2; count <= 40; count++) {
 			float covered = 0;
+			int halves = 0;
 			for (float[] cell : RouteStartPins.bandCells(count)) {
 				covered += cell[2] - cell[1];
 				assertTrue(cell[1] >= -RouteStartPins.BAND_HALF_ANGLE - 1e-3f);
 				assertTrue(cell[2] <= RouteStartPins.BAND_HALF_ANGLE + 1e-3f);
+				if (cell[3] < 1) {
+					halves++;
+				}
 			}
 			assertEquals(2 * RouteStartPins.BAND_HALF_ANGLE, covered, 1e-2f);
+			// Only an even count splits one, at both ends.
+			assertEquals("halves of " + count, count % 2 == 0 ? 2 : 0, halves);
 		}
 	}
 
-	// Each cell: how many round the carousel from the route shown, where it starts and ends.
+	// Each cell: how many round the carousel from the route shown, where it starts and ends,
+	// how tall it is.
 	private static void assertCells(List<float[]> cells, float... expected) {
-		assertEquals(expected.length / 3, cells.size());
+		assertEquals(expected.length / 4, cells.size());
 		for (int i = 0; i < cells.size(); i++) {
-			assertEquals("route of cell " + i, expected[3 * i], cells.get(i)[0], 0);
-			assertEquals("start of cell " + i, expected[3 * i + 1], cells.get(i)[1], 1e-3f);
-			assertEquals("end of cell " + i, expected[3 * i + 2], cells.get(i)[2], 1e-3f);
+			assertEquals("route of cell " + i, expected[4 * i], cells.get(i)[0], 0);
+			assertEquals("start of cell " + i, expected[4 * i + 1], cells.get(i)[1], 1e-3f);
+			assertEquals("end of cell " + i, expected[4 * i + 2], cells.get(i)[2], 1e-3f);
+			assertEquals("height of cell " + i, expected[4 * i + 3], cells.get(i)[3], 0);
 		}
 	}
 }

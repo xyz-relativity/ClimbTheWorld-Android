@@ -1,6 +1,7 @@
 package com.climbtheworld.app.augmentedreality;
 
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.database.GeoNode;
 
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The routes mapped as a way around the observer, laid out on the terrain for the AR view. Only
@@ -191,6 +193,17 @@ public class RouteLines {
 	 */
 	public Collection<RouteWay.Start> getStarts() {
 		return starts.values();
+	}
+
+	/**
+	 * Whether the line of the route fades, as one of the others of the routes starting at its
+	 * bottom, whose pin shows another, see RouteStartPicks.fades.
+	 *
+	 * @param steppable whether a route can be stepped to, as for the pins of the starts
+	 */
+	public boolean fades(RouteLine route, Predicate<GeoNode> steppable) {
+		return route.way.start != null && RouteStartPicks.shared().fades(
+				starts.get(route.way.start.getID()), steppable, route.way.details);
 	}
 
 	/** Where the routes were laid out from, as of the last {@link #update} */

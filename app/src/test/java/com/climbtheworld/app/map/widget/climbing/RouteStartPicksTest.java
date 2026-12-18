@@ -166,6 +166,37 @@ public class RouteStartPicksTest {
 	}
 
 	@Test
+	public void theLinesOfTheOthersFade() throws JSONException {
+		RouteWay.Start start = schweizerplatte();
+		GeoNode easiest = start.routes.get(0);
+		GeoNode traviata = start.routes.get(3);
+		assertFalse("The one shown stands out", picks.fades(start, ALL, easiest));
+		assertTrue(picks.fades(start, ALL, start.routes.get(1)));
+		assertTrue(picks.fades(start, ALL, traviata));
+		picks.step(start, ALL, -1);
+		assertFalse(picks.fades(start, ALL, traviata));
+		assertTrue(picks.fades(start, ALL, easiest));
+
+		// Those the filters leave out are left to them, and with one let through, nothing
+		// fades, as its pin has no arrow.
+		Predicate<GeoNode> sevens = route -> route.getTags().optString("climbing:grade:uiaa")
+				.equals("7");
+		assertFalse(picks.fades(start, sevens, traviata));
+		assertFalse(picks.fades(start, sevens, easiest));
+		assertTrue(picks.fades(start, sevens, start.routes.get(2)));
+		Predicate<GeoNode> traviataOnly = route -> route.getName().equals("La Traviata");
+		for (GeoNode route : start.routes) {
+			assertFalse(picks.fades(start, traviataOnly, route));
+		}
+		// Nor a route of no start, or of another.
+		assertFalse(picks.fades(null, ALL, easiest));
+		OsmNode bottom = node(1, new JSONObject().put("climbing", "route_bottom"));
+		RouteWay.Start alone = startOf(10, "Alone", "5", bottom, node(2, new JSONObject()));
+		assertFalse(picks.fades(alone, ALL, alone.routes.get(0)));
+		assertFalse(picks.fades(start, ALL, alone.routes.get(0)));
+	}
+
+	@Test
 	public void tellsTheListenersOfEachStep() throws JSONException {
 		RouteWay.Start start = schweizerplatte();
 		int[] told = {0};

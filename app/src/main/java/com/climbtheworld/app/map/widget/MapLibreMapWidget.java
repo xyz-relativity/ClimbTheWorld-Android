@@ -307,6 +307,14 @@ public class MapLibreMapWidget {
 	private Set<Float> displayZoomLevels = Collections.emptySet();
 	// The route relations loaded, by the IDs of their pitches, see isRouteGhost.
 	private Map<Long, RouteRelation> loadedPitchRoutes = Collections.emptyMap();
+	// The pins of the routes starting at a node of no pin of its own, by that node, see
+	// isOtherRouteOfStart.
+	private volatile Map<Long, RouteWay.Start> loadedStarts = Collections.emptyMap();
+	// How many times a pin of a start stepped, and how many times it had when the lines of the
+	// routes were prepared, off the UI thread: they are drawn again once it stepped since, see
+	// onDataPrepared.
+	private volatile int startSteps;
+	private volatile int preparedStartSteps;
 	// The zoom from which the pin of each loaded POI shows, by marker ID, for those showing
 	// before POI_RENDER_MIN_ZOOM_LEVEL or after: the nodes of a crag or area show from where it
 	// hands over to them, see PinZoomWindows and poiMinZooms.
@@ -319,6 +327,8 @@ public class MapLibreMapWidget {
 	private int markerRenderGeneration;
 	// Draws the pins off the UI thread, see renderMarkers.
 	private UiRelatedTask<PreparedPins> markerTask;
+	// Draws the lines of the routes anew once a pin of a start stepped, see redrawRouteWays.
+	private UiRelatedTask<String> routeWayTask;
 	private MapCoordinate observerLocation;
 	private MapCoordinate tapLocation;
 	// Unknown until the first heading arrives, and for good on devices without a compass.
@@ -390,9 +400,9 @@ public class MapLibreMapWidget {
 			DownloadProgressListener.onEachDone(this::onDownloaded);
 	// Draws the bookmarks anew once they changed, see onBookmarksChanged.
 	private final Runnable bookmarksChanged = this::onBookmarksChanged;
-	// Draws the pins anew once one of a start stepped to another route, here or in another
-	// view, see RouteStartPicks.
-	private final Runnable startPicked = this::renderMarkers;
+	// Draws the pins and the lines of the routes anew once one of a start stepped to another
+	// route, here or in another view, see RouteStartPicks.
+	private final Runnable startPicked = this::onStartPicked;
 	private MapLibreMap.CancelableCallback buttonAnimation;
 	private RotationMode rotationMode;
 
@@ -1492,9 +1502,20 @@ public class MapLibreMapWidget {
 						if (geometry.route != null
 								&& !pitchRoutes.containsKey(geometry.collection.osmID)) {
 							addRouteWay(visiblePois, geometry.route);
+							// Their pins are loaded too: where the routes are all ways from
+							// bare bottoms, as the OSM wiki maps them, no node may have a pin
+							// of its own, and the view would not be drawn.
+							loaded = true;
 						}
 					}
 					addPitchAnchors(visiblePois, pendingClimbingGeometry, pitchRoutes);
+					Map<Long, RouteWay.Start> starts = new HashMap<>();
+					for (DisplayableGeoNode poi : visiblePois.values()) {
+						if (poi.geoNode instanceof RouteWay.Start) {
+							starts.put(poi.geoNode.getID(), (RouteWay.Start) poi.geoNode);
+						}
+					}
+					loadedStarts = starts;
 					Map<Long, Float> poiMinZooms = poiMinZooms(visiblePois.values(),
 							loadedGeometry.zooms, pendingClimbingGeometry, pitchRoutes);
 					loadedPoiMinZooms = poiMinZooms;
@@ -1554,6 +1575,7 @@ public class MapLibreMapWidget {
 	 */
 	private void prepareClimbingGeometry(double zoom, BooleanSupplier canceled) {
 		pendingClimbingZoom = zoom;
+		preparedStartSteps = startSteps;
 		Set<String> edited = editedCollections;
 		preparedEditedCollections = edited;
 		pendingHullGeoJson = climbingGeometryBuilder.buildHullGeoJson(
@@ -1589,7 +1611,8 @@ public class MapLibreMapWidget {
 		}
 		pendingWayGeoJson = climbingGeometryBuilder.buildWayGeoJson(
 				pendingClimbingGeometry, zoom,
-				geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited));
+				geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited),
+				this::isOtherRouteOfStart);
 		if (canceled.getAsBoolean()) {
 			return;
 		}
@@ -1621,6 +1644,10 @@ public class MapLibreMapWidget {
 			// The edit markers changed while the hulls and lines were drawn.
 			redrawLoadedForZoom();
 		} else {
+			if (preparedStartSteps != startSteps) {
+				// A pin of a start stepped while the lines were drawn.
+				redrawRouteWays();
+			}
 			refreshForView();
 		}
 	}
@@ -1732,6 +1759,68 @@ public class MapLibreMapWidget {
 					ClimbingGeometryBuilder.collectionKey(geometry.collection));
 		}
 		return geometry.isFilteredOut();
+	}
+
+	/**
+	 * Whether the line of a route mapped as a way fades, as one of the others of the routes
+	 * starting at its bottom, whose pin shows another, see RouteStartPicks.fades. Read off the
+	 * UI thread, where the lines are drawn.
+	 */
+	private boolean isOtherRouteOfStart(ClimbingGeometryBuilder.GeometrySpec geometry) {
+		return geometry.route.start != null && RouteStartPicks.shared().fades(
+				loadedStarts.get(geometry.route.start.getID()), route -> !isGhost(route),
+				geometry.route.details);
+	}
+
+	/**
+	 * A pin of a start stepped to another route: draws the pins, and the lines of the routes
+	 * mapped as ways, anew.
+	 */
+	private void onStartPicked() {
+		startSteps++;
+		renderMarkers();
+		redrawRouteWays();
+	}
+
+	/**
+	 * Draws the lines of the routes mapped as ways anew, as the loaded geometry was last
+	 * prepared, for the routes the pins of the starts show now, see isOtherRouteOfStart. While a
+	 * task prepares the geometry, it draws them once done, see onDataPrepared.
+	 */
+	private void redrawRouteWays() {
+		if (!styleLoaded || map == null || !dataLoaded || dataTaskRunning) {
+			return;
+		}
+		if (routeWayTask != null) {
+			routeWayTask.cancel();
+		}
+		final int steps = startSteps;
+		routeWayTask = new UiRelatedTask<String>() {
+			@Override
+			protected String doWork() {
+				// On the map executor, as the geometry it reads.
+				Set<String> edited = preparedEditedCollections;
+				return climbingGeometryBuilder.buildWayGeoJson(pendingClimbingGeometry,
+						pendingClimbingZoom,
+						geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited),
+						MapLibreMapWidget.this::isOtherRouteOfStart);
+			}
+
+			@Override
+			protected void thenDoUiRelatedWork(String geoJson) {
+				// A task preparing the geometry since draws them itself.
+				if (isCanceled() || dataTaskRunning || map == null || map.getStyle() == null) {
+					return;
+				}
+				pendingWayGeoJson = geoJson;
+				preparedStartSteps = steps;
+				GeoJsonSource waySource = map.getStyle().getSourceAs(WAY_SOURCE_ID);
+				if (waySource != null) {
+					waySource.setGeoJson(geoJson);
+				}
+			}
+		};
+		Constants.MAP_EXECUTOR.execute(routeWayTask);
 	}
 
 	/**
@@ -2828,6 +2917,9 @@ public class MapLibreMapWidget {
 		}
 		if (markerTask != null) {
 			markerTask.cancel();
+		}
+		if (routeWayTask != null) {
+			routeWayTask.cancel();
 		}
 		mapView.onDestroy();
 	}

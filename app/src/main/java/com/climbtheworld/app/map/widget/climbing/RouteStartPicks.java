@@ -18,7 +18,8 @@ import java.util.function.Predicate;
  * view, until the app is closed. At first, and while the display filters leave it out, the first
  * of those they let through, the easiest. The arrows step only through those, round and round as
  * a carousel: after the last comes the first again. Around the top of its head turns a band of
- * all of them, the one shown under a pointer at its top, see Shown.band.
+ * all of them, the one shown under a pointer at its top, see Shown.band, and the lines of the
+ * others fade, see fades.
  */
 public final class RouteStartPicks {
 	private static final RouteStartPicks SHARED = new RouteStartPicks();
@@ -80,6 +81,31 @@ public final class RouteStartPicks {
 		}
 		return new Shown(indexes.get(position(start, indexes)),
 				indexes.size() < 2 ? Collections.emptyList() : indexes);
+	}
+
+	/**
+	 * Whether the line of a route fades, as one of the others the pin of its start steps to,
+	 * while it shows another, so that the line of the one shown stands out. Those the display
+	 * filters leave out are not, being faded out or hidden as they are, nor the routes of a pin
+	 * with no arrow.
+	 *
+	 * @param start     the pin of the routes starting at the node the route starts at, all of
+	 *                  them, see RouteWay.Start.byNode; null for none
+	 * @param steppable as for shown
+	 * @param route     the route, by its details, see RouteWay.details
+	 */
+	public boolean fades(RouteWay.Start start, Predicate<GeoNode> steppable, GeoNode route) {
+		if (start == null) {
+			return false;
+		}
+		Shown shown = shown(start, steppable);
+		String key = key(route);
+		for (int index : shown.band()) {
+			if (index != shown.index() && key.equals(key(start.routes.get(index)))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -31,11 +31,12 @@ import java.util.function.Predicate;
  * of the routes the arrows step through, in the colour of its grade, as wide as the grade ring of
  * a crag's pin, under a pointer at its top: the band turns as a wheel with the carousel, so that
  * the cell of the route shown is under the pointer, the one after it to its right, the one
- * before it to its left, see bandCells. A tap
- * beside the head steps that way, one on the band, above the head, lists the routes starting
- * there, and any other opens the route shown, see tapAt. The drawing is as wide on both sides of
- * the tip of the pin, so that the map and the AR views put the tip on the node, as for any pin.
- * The pin of a single route has no arrow and no band, and is drawn as any route pin.
+ * before it to its left, and for an even count the route farthest round split, half at each end,
+ * each half as tall, see bandCells. A tap beside the head steps that way, one on the band, above
+ * the head, lists the routes starting there, and any other opens the route shown, see tapAt. The
+ * drawing is as wide on both sides of the tip of the pin, so that the map and the AR views put the
+ * tip on the node, as for any pin. The pin of a single route has no arrow and no band, and is
+ * drawn as any route pin.
  */
 public final class RouteStartPins {
 	// ic_poi_route geometry, see PoiMarkerDrawable: its height, from the top to the tip, the
@@ -164,11 +165,8 @@ public final class RouteStartPins {
 		outline.setColor(Color.BLACK);
 		outline.setAlpha(alpha);
 		float inner = dp(HEAD_RADIUS_DP);
-		float outer = dp(BAND_OUTER_RADIUS_DP);
 		RectF innerOval = new RectF(centerX - inner, centerY - inner, centerX + inner,
 				centerY + inner);
-		RectF outerOval = new RectF(centerX - outer, centerY - outer, centerX + outer,
-				centerY + outer);
 		int count = shown.band().size();
 		for (float[] cell : bandCells(count)) {
 			// The route that many round the carousel from the one shown.
@@ -176,6 +174,9 @@ public final class RouteStartPins {
 			// Clockwise from the top, as the canvas turns.
 			float from = -90 + cell[1];
 			float sweep = cell[2] - cell[1];
+			float outer = dp(HEAD_RADIUS_DP + (BAND_OUTER_RADIUS_DP - HEAD_RADIUS_DP) * cell[3]);
+			RectF outerOval = new RectF(centerX - outer, centerY - outer, centerX + outer,
+					centerY + outer);
 			Path path = new Path();
 			path.arcTo(outerOval, from, sweep, true);
 			path.arcTo(innerOval, from + sweep, -sweep, false);
@@ -192,12 +193,13 @@ public final class RouteStartPins {
 	 * Where the cells of the band are, turned so that the route shown is under the pointer, at
 	 * the top: the band holds all the routes once, each as wide, the one after the route shown
 	 * to its right, and so on round the carousel, the one before it to its left; so that, for an
-	 * even count, the route farthest round, at the ends of the band, has half its cell at each.
+	 * even count, the route farthest round, at the ends of the band, has half its cell at each,
+	 * each half as tall, out from the head, to tell it is split.
 	 *
 	 * @param count of the routes, the one shown included
 	 * @return the pieces of their cells, each from left to right: how many routes round the
-	 * carousel from the one shown (0 for it, 1 for the one after it), then where it starts and
-	 * ends, in degrees clockwise from the top
+	 * carousel from the one shown (0 for it, 1 for the one after it), where it starts and ends,
+	 * in degrees clockwise from the top, and how tall it is, as a share of the band's width
 	 */
 	static List<float[]> bandCells(int count) {
 		float span = 2 * BAND_HALF_ANGLE;
@@ -207,12 +209,19 @@ public final class RouteStartPins {
 			float middle = route * width;
 			// Round the wheel: past the right end it comes back in at the left.
 			middle = ((middle + BAND_HALF_ANGLE) % span + span) % span - BAND_HALF_ANGLE;
+			List<float[]> pieces = new ArrayList<>();
 			for (float turn : new float[]{-span, 0, span}) {
 				float from = Math.max(middle + turn - width / 2, -BAND_HALF_ANGLE);
 				float to = Math.min(middle + turn + width / 2, BAND_HALF_ANGLE);
 				if (to - from > 1e-3f) {
-					cells.add(new float[]{route, from, to});
+					pieces.add(new float[]{route, from, to, 1});
 				}
+			}
+			for (float[] piece : pieces) {
+				if (pieces.size() > 1) {
+					piece[3] = 0.5f;
+				}
+				cells.add(piece);
 			}
 		}
 		return cells;

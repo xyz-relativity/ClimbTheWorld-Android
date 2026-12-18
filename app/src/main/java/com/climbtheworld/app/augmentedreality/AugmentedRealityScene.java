@@ -49,6 +49,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.function.Predicate;
 
 import needle.UiRelatedTask;
 
@@ -116,9 +117,13 @@ public class AugmentedRealityScene {
 			DownloadProgressListener.onEachDone(this::onDownloaded);
 	// Shows the bookmarks anew once they changed, while only they show, see onBookmarksChanged.
 	private final Runnable bookmarksChanged = this::onBookmarksChanged;
-	// Draws the pins of the starts anew once one stepped to another route, here or on another
-	// view, see RouteStartPicks.
+	// Draws the pins of the starts and the lines of the routes anew once one stepped to another
+	// route, here or on another view, see RouteStartPicks.
 	private final Runnable startPicked = this::onStartPicked;
+	// Whether a route passes the display filters, by its details: those a pin of a start steps
+	// through, see RouteStartPicks. The filters are those of the time it is asked.
+	private final Predicate<GeoNode> routeShown = route -> this.displayFilters == null
+			|| this.displayFilters.matches(route);
 	// Whether the next POI load reads them all anew, rather than only those not held yet, as a
 	// download may have changed the ones held, see refreshPois.
 	private boolean reloadHeldPois;
@@ -162,8 +167,7 @@ public class AugmentedRealityScene {
 		this.arViewManager = new AugmentedRealityViewManager(container, camera);
 		// The routes of a start the display filters leave out show no pin there, see
 		// RouteWay.Start.
-		arViewManager.setRouteFilter(route -> displayFilters == null
-				|| displayFilters.matches(route));
+		arViewManager.setRouteFilter(routeShown);
 		this.climbingHullView = container.findViewById(R.id.climbingHulls);
 		this.routeLineView = container.findViewById(R.id.routeLines);
 		// Sized to the view once laid out, and again whenever its size changes, as when the
@@ -376,15 +380,20 @@ public class AugmentedRealityScene {
 	}
 
 	/**
-	 * While only the bookmarked show, draws them anew after a bookmark was set or cleared, or
-	 * they were first loaded, with the crag and area pins counting them again.
+	 * A pin of a start stepped to another route, here or in another view: draws the pins of the
+	 * starts anew, and the lines of the routes, those of the others of a start faded.
 	 */
 	private void onStartPicked() {
 		if (!destroyed) {
 			arViewManager.redrawStarts(activity);
+			routeLineView.invalidate();
 		}
 	}
 
+	/**
+	 * While only the bookmarked show, draws them anew after a bookmark was set or cleared, or
+	 * they were first loaded, with the crag and area pins counting them again.
+	 */
 	private void onBookmarksChanged() {
 		if (destroyed || !configs.getBoolean(Configs.ConfigKey.filterBookmarked)) {
 			return;
@@ -1005,8 +1014,8 @@ public class AugmentedRealityScene {
 					routeBottomElevations, terrainElevation.getVersion(),
 					SystemClock.elapsedRealtime());
 		}
-		routeLineView.show(routeLines, shownRoutes, camera, observerElevation, EYE_HEIGHT_METERS,
-				arViewManager.getViewSize());
+		routeLineView.show(routeLines, shownRoutes, route -> routeLines.fades(route, routeShown),
+				camera, observerElevation, EYE_HEIGHT_METERS, arViewManager.getViewSize());
 	}
 
 	/**

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
@@ -276,6 +277,41 @@ public class RouteLineTest {
 				Collections.emptyList());
 		assertTrue(stale.contains(shared));
 		assertEquals(3, routeLines.getStarts().iterator().next().routes.size());
+	}
+
+	@Test
+	public void linesOfTheOthersOfAStartFadeAsOnTheMap() throws JSONException {
+		OsmNode bare = node(8, 46.2258, -73.7403, new JSONObject()
+				.put("climbing", "route_bottom").put("sport", "climbing"));
+		OsmNode top = node(9, 46.2261, -73.7404, new JSONObject());
+		RouteLine hard = RouteLine.fromWay(wayWithId(40, routeWayTags().put("name", "Hard")
+				.put("climbing:grade:uiaa", "7"), bare, top), nodes);
+		RouteLine easy = RouteLine.fromWay(wayWithId(50, routeWayTags().put("name", "Easy")
+				.put("climbing:grade:uiaa", "5"), bare, top), nodes);
+		RouteLine alone = RouteLine.fromWay(way(routeWayTags(), bottom(), top()), nodes);
+		RouteLines routeLines = new RouteLines();
+		routeLines.setRoutes(Arrays.asList(hard, easy, alone), Collections.emptyList());
+
+		// The pin shows the easiest first: the other fades.
+		assertFalse(routeLines.fades(easy, route -> true));
+		assertTrue(routeLines.fades(hard, route -> true));
+		RouteWay.Start start = null;
+		for (RouteWay.Start each : routeLines.getStarts()) {
+			if (each.getID() == bare.osmID) {
+				start = each;
+			}
+		}
+		RouteStartPicks.shared().step(start, route -> true, 1);
+		try {
+			assertTrue(routeLines.fades(easy, route -> true));
+			assertFalse(routeLines.fades(hard, route -> true));
+		} finally {
+			RouteStartPicks.shared().step(start, route -> true, -1);
+		}
+		// With only one let through, its pin has no arrow, and nothing fades.
+		assertFalse(routeLines.fades(hard, route -> route.getName().equals("Easy")));
+		// Nor a route whose bottom is a pin of its own.
+		assertFalse(routeLines.fades(alone, route -> true));
 	}
 
 	private static OsmCollectionEntity wayWithId(long id, JSONObject tags, OsmNode... path)
