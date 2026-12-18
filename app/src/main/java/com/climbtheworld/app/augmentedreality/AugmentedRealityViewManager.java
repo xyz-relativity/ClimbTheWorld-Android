@@ -141,7 +141,7 @@ public class AugmentedRealityViewManager {
 		// The top of a route, and the start of a route relation, open the route, see
 		// NodeDialogBuilder#showNodeInfoDialog, and the start of the routes whose bottom has no
 		// pin of its own the route it shows, but beside its head, which steps to another, and on
-		// the stack above it, which lists them, see RouteStartPins.
+		// the band above it, which lists them, see RouteStartPins.
 		float[] touch = {Float.NaN, Float.NaN};
 		newViewElement.setOnTouchListener((view, event) -> {
 			if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -171,7 +171,7 @@ public class AugmentedRealityViewManager {
 	 *                         pixels
 	 * @param heightAboveTipPx how far above its tip, likewise
 	 * @return what a tap on the pin of the POI opens: for a start, the route it shows, see
-	 * RouteStartPicks, or itself, whose routes NodeDialogBuilder lists, for a tap on its stack;
+	 * RouteStartPicks, or itself, whose routes NodeDialogBuilder lists, for a tap on its band;
 	 * or else the POI; null when it stepped the start to another route, which its pin then shows,
 	 * see redrawStarts
 	 */
@@ -269,7 +269,7 @@ public class AugmentedRealityViewManager {
 				: DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE;
 		if (poi instanceof RouteWay.Start) {
 			// The pin of the route it shows, with arrows to the others the display filters let
-			// through and their heads stacked behind its own, as on the map.
+			// through and a band of them all around its head, as on the map.
 			RouteWay.Start start = (RouteWay.Start) poi;
 			RouteStartPicks.Shown shown = RouteStartPicks.shared().shown(start, routeShown);
 			return RouteStartPins.getDrawable(parent, start, RouteStartPins.pinOf(start,

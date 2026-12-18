@@ -17,8 +17,8 @@ import java.util.function.Predicate;
  * the user stepped to with the arrows beside its head, see RouteStartPins, the same in every
  * view, until the app is closed. At first, and while the display filters leave it out, the first
  * of those they let through, the easiest. The arrows step only through those, round and round as
- * a carousel: after the last comes the first again. Behind its head stand those of the others, in
- * the order the right arrow brings them, see Shown.behind.
+ * a carousel: after the last comes the first again. Around the top of its head turns a band of
+ * all of them, the one shown under a pointer at its top, see Shown.band.
  */
 public final class RouteStartPicks {
 	private static final RouteStartPicks SHARED = new RouteStartPicks();
@@ -34,22 +34,29 @@ public final class RouteStartPicks {
 	/**
 	 * What the pin of a start shows.
 	 *
-	 * @param index  of the route it shows, in RouteWay.Start.routes and pins
-	 * @param behind the others the arrows step to, whose heads stand behind its own: the one
-	 *               after it nearest, which the right arrow brings, and so on round the carousel,
-	 *               the one before it, which the left arrow brings, farthest; none for a pin with
-	 *               no arrow
+	 * @param index of the route it shows, in RouteWay.Start.routes and pins
+	 * @param band  the routes the arrows step through, the one shown among them, in their order,
+	 *              the easiest first, whose cells the band turns round; none for a pin with no
+	 *              arrow
 	 */
-	public record Shown(int index, List<Integer> behind) {
+	public record Shown(int index, List<Integer> band) {
 		public Shown {
-			behind = Collections.unmodifiableList(new ArrayList<>(behind));
+			band = Collections.unmodifiableList(new ArrayList<>(band));
 		}
 
 		/**
 		 * @return whether it has an arrow on each side of its head, to step to the others
 		 */
 		public boolean hasArrows() {
-			return !behind.isEmpty();
+			return !band.isEmpty();
+		}
+
+		/**
+		 * @return where the route shown is in the band, which the band turns to under its
+		 * pointer
+		 */
+		public int position() {
+			return band.indexOf(index);
 		}
 	}
 
@@ -71,12 +78,8 @@ public final class RouteStartPicks {
 			indexes = start.shownPins(route -> true);
 			return new Shown(indexes.get(position(start, indexes)), Collections.emptyList());
 		}
-		int position = position(start, indexes);
-		List<Integer> behind = new ArrayList<>();
-		for (int step = 1; step < indexes.size(); step++) {
-			behind.add(indexes.get((position + step) % indexes.size()));
-		}
-		return new Shown(indexes.get(position), behind);
+		return new Shown(indexes.get(position(start, indexes)),
+				indexes.size() < 2 ? Collections.emptyList() : indexes);
 	}
 
 	/**

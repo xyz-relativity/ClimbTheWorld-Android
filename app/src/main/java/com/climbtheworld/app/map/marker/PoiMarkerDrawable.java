@@ -160,8 +160,10 @@ public class PoiMarkerDrawable extends Drawable {
 	// the outline of the big circle so that no gap shows, its outer edge, and the thin black
 	// line that closes it there.
 	private final static float PIE_INNER_RADIUS = Globals.convertDpToPixel(24.5).floatValue();
-	private final static float PIE_OUTER_RADIUS = Globals.convertDpToPixel(31.3).floatValue();
-	private final static float PIE_EDGE_RADIUS = Globals.convertDpToPixel(31.6).floatValue();
+	private final static float PIE_OUTER_RADIUS = Globals.convertDpToPixel(
+			24.5 + DisplayableGeoNode.GRADE_RING_WIDTH_DP).floatValue();
+	private final static float PIE_EDGE_RADIUS = Globals.convertDpToPixel(
+			24.5 + DisplayableGeoNode.GRADE_RING_WIDTH_DP + 0.3).floatValue();
 	private final static float PIE_EDGE_WIDTH = Globals.convertDpToPixel(0.9).floatValue();
 	// The ring starts at the second circle and comes back to it: from 15 degrees left of the
 	// bottom, clockwise, to 15 degrees right of it, where the middle of the ring meets the

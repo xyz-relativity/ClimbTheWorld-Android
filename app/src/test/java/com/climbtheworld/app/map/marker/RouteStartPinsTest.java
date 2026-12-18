@@ -1,13 +1,16 @@
 package com.climbtheworld.app.map.marker;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.util.List;
+
 /**
- * A tap beside the head of the pin of a start steps to another route, one on the stack of the
- * heads of the others, above it, lists them, and any other opens the route shown, see
- * RouteStartPins.
+ * A tap beside the head of the pin of a start steps to another route, one on the band of them
+ * all, above it, lists them, and any other opens the route shown; the band turns with the
+ * carousel, the route shown under the pointer, see RouteStartPins.
  */
 public class RouteStartPinsTest {
 	private static final float HEAD_HALF_WIDTH = 12;
@@ -38,14 +41,14 @@ public class RouteStartPinsTest {
 	}
 
 	@Test
-	public void aTapOnTheStackListsTheRoutes() {
+	public void aTapOnTheBandListsTheRoutes() {
 		assertEquals(RouteStartPins.Tap.LIST, tap(0, HEAD_TOP + 1));
 		assertEquals(RouteStartPins.Tap.LIST, tap(-20, HEAD_TOP + 5));
 		assertEquals(RouteStartPins.Tap.LIST, tap(20, HEAD_TOP + 9));
 	}
 
 	@Test
-	public void aPinWithNoStackOpensItsRouteWherever() {
+	public void aPinWithNoBandOpensItsRouteWherever() {
 		assertEquals(RouteStartPins.Tap.ROUTE,
 				RouteStartPins.tapAt(20, 75, false, HEAD_HALF_WIDTH, HEAD_TOP));
 		assertEquals(RouteStartPins.Tap.ROUTE,
@@ -53,13 +56,51 @@ public class RouteStartPinsTest {
 	}
 
 	@Test
-	public void eachHeadOfTheStackIsSmallerDownToTheLeast() {
-		assertEquals(11.5f, RouteStartPins.stackRadius(0), 0);
-		assertEquals(10.5f, RouteStartPins.stackRadius(1), 0);
-		assertEquals(9.5f, RouteStartPins.stackRadius(2), 0);
-		assertEquals(8.5f, RouteStartPins.stackRadius(3), 0);
-		// However many the routes, so the stack still tells them apart.
-		assertEquals(5f, RouteStartPins.stackRadius(7), 0);
-		assertEquals(5f, RouteStartPins.stackRadius(30), 0);
+	public void theBandTurnsTheRouteShownUnderThePointer() {
+		// Three routes: the one shown in the middle, the next on the right, the one before it
+		// on the left.
+		assertCells(RouteStartPins.bandCells(3),
+				0, -55 / 3f, 55 / 3f,
+				1, 55 / 3f, 55,
+				2, -55, -55 / 3f);
+	}
+
+	@Test
+	public void theRouteFarthestRoundIsHalfAtEachEnd() {
+		// Four: the third from the one shown is as far round the wheel either way.
+		assertCells(RouteStartPins.bandCells(4),
+				0, -13.75f, 13.75f,
+				1, 13.75f, 41.25f,
+				2, -55, -41.25f,
+				2, 41.25f, 55,
+				3, -41.25f, -13.75f);
+		// Two: the other is either side of it.
+		assertCells(RouteStartPins.bandCells(2),
+				0, -27.5f, 27.5f,
+				1, -55, -27.5f,
+				1, 27.5f, 55);
+	}
+
+	@Test
+	public void theCellsCoverTheBandOnceHoweverManyTheRoutes() {
+		for (int count = 2; count <= 40; count++) {
+			float covered = 0;
+			for (float[] cell : RouteStartPins.bandCells(count)) {
+				covered += cell[2] - cell[1];
+				assertTrue(cell[1] >= -RouteStartPins.BAND_HALF_ANGLE - 1e-3f);
+				assertTrue(cell[2] <= RouteStartPins.BAND_HALF_ANGLE + 1e-3f);
+			}
+			assertEquals(2 * RouteStartPins.BAND_HALF_ANGLE, covered, 1e-2f);
+		}
+	}
+
+	// Each cell: how many round the carousel from the route shown, where it starts and ends.
+	private static void assertCells(List<float[]> cells, float... expected) {
+		assertEquals(expected.length / 3, cells.size());
+		for (int i = 0; i < cells.size(); i++) {
+			assertEquals("route of cell " + i, expected[3 * i], cells.get(i)[0], 0);
+			assertEquals("start of cell " + i, expected[3 * i + 1], cells.get(i)[1], 1e-3f);
+			assertEquals("end of cell " + i, expected[3 * i + 2], cells.get(i)[2], 1e-3f);
+		}
 	}
 }

@@ -67,19 +67,22 @@ public class RouteStartPicksTest {
 	}
 
 	@Test
-	public void showsTheEasiestFirstWithTheNextOnesBehind() throws JSONException {
+	public void showsTheEasiestFirstInABandOfThemAll() throws JSONException {
 		RouteWay.Start start = schweizerplatte();
 		RouteStartPicks.Shown shown = picks.shown(start, ALL);
 		assertEquals("6+ Grümpel", grade(start, shown));
 		assertTrue(shown.hasArrows());
-		// The heads of the others stacked behind its own, the next nearest.
-		assertEquals(Arrays.asList("7 Grümpel", "7 Osterblock", "7+ La Traviata"),
-				behind(start, shown));
+		// All of them in their order, the easiest first, the band turned to the one shown.
+		assertEquals(SCHWEIZERPLATTE, band(start, shown));
+		assertEquals(0, shown.position());
 	}
 
-	private static List<String> behind(RouteWay.Start start, RouteStartPicks.Shown shown) {
+	private static final List<String> SCHWEIZERPLATTE = Arrays.asList("6+ Grümpel", "7 Grümpel",
+			"7 Osterblock", "7+ La Traviata");
+
+	private static List<String> band(RouteWay.Start start, RouteStartPicks.Shown shown) {
 		List<String> result = new ArrayList<>();
-		for (int index : shown.behind()) {
+		for (int index : shown.band()) {
 			result.add(grade(start, new RouteStartPicks.Shown(index, Collections.emptyList())));
 		}
 		return result;
@@ -90,13 +93,13 @@ public class RouteStartPicksTest {
 		RouteWay.Start start = schweizerplatte();
 		assertFalse("A tap on the pin steps nowhere", picks.step(start, ALL, 0));
 
-		// Left of the first is the last, and the stack turns with it, as a carousel.
+		// Left of the first is the last, as a carousel; the band turns to it.
 		assertTrue(picks.step(start, ALL, -1));
 		RouteStartPicks.Shown last = picks.shown(start, ALL);
 		assertEquals("7+ La Traviata", grade(start, last));
 		assertTrue(last.hasArrows());
-		assertEquals(Arrays.asList("6+ Grümpel", "7 Grümpel", "7 Osterblock"),
-				behind(start, last));
+		assertEquals(SCHWEIZERPLATTE, band(start, last));
+		assertEquals(3, last.position());
 
 		// Right of the last is the first again.
 		assertTrue(picks.step(start, ALL, 1));
@@ -105,8 +108,8 @@ public class RouteStartPicksTest {
 		assertTrue(picks.step(start, ALL, 1));
 		RouteStartPicks.Shown third = picks.shown(start, ALL);
 		assertEquals("7 Osterblock", grade(start, third));
-		assertEquals(Arrays.asList("7+ La Traviata", "6+ Grümpel", "7 Grümpel"),
-				behind(start, third));
+		assertEquals(SCHWEIZERPLATTE, band(start, third));
+		assertEquals(2, third.position());
 		assertTrue(picks.step(start, ALL, -1));
 		assertEquals("7 Grümpel", grade(start, picks.shown(start, ALL)));
 	}
@@ -128,12 +131,14 @@ public class RouteStartPicksTest {
 				.equals("7");
 		RouteStartPicks.Shown shown = picks.shown(start, sevens);
 		assertEquals("7 Grümpel", grade(start, shown));
-		assertEquals(Collections.singletonList("7 Osterblock"), behind(start, shown));
+		assertEquals(Arrays.asList("7 Grümpel", "7 Osterblock"), band(start, shown));
+		assertEquals(0, shown.position());
 		assertTrue(picks.step(start, sevens, 1));
 		shown = picks.shown(start, sevens);
 		assertEquals("7 Osterblock", grade(start, shown));
-		assertEquals("La Traviata is left out", Collections.singletonList("7 Grümpel"),
-				behind(start, shown));
+		assertEquals("La Traviata is left out", Arrays.asList("7 Grümpel", "7 Osterblock"),
+				band(start, shown));
+		assertEquals(1, shown.position());
 		assertTrue(picks.step(start, sevens, 1));
 		assertEquals("7 Grümpel", grade(start, picks.shown(start, sevens)));
 		assertTrue(picks.step(start, sevens, 1));
@@ -156,7 +161,7 @@ public class RouteStartPicksTest {
 		RouteStartPicks.Shown shown = picks.shown(start, route -> false);
 		assertEquals("7 Grümpel", grade(start, shown));
 		assertFalse(shown.hasArrows());
-		assertTrue(shown.behind().isEmpty());
+		assertTrue(shown.band().isEmpty());
 		assertFalse(picks.step(start, route -> false, 1));
 	}
 

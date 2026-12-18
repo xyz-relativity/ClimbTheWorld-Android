@@ -465,22 +465,23 @@ public class MapLibreMapWidgetTest {
 				route -> route.getName().equals("Hard"), RouteNumbers.NONE);
 		assertEquals(DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN, faded.getAlpha());
 
-		// Drawn anew for another route, another stack, or faded out.
-		RouteStartPicks.Shown first = new RouteStartPicks.Shown(0, Collections.singletonList(1));
-		RouteStartPicks.Shown second = new RouteStartPicks.Shown(1, Collections.singletonList(0));
+		// Drawn anew for another route, another band, another place of the pointer, or faded
+		// out.
+		RouteStartPicks.Shown first = new RouteStartPicks.Shown(0, Arrays.asList(0, 1));
+		RouteStartPicks.Shown second = new RouteStartPicks.Shown(1, Arrays.asList(0, 1));
 		RouteStartPicks.Shown alone = new RouteStartPicks.Shown(1, Collections.emptyList());
-		RouteStartPicks.Shown twice = new RouteStartPicks.Shown(1, Arrays.asList(0, 0));
+		RouteStartPicks.Shown turned = new RouteStartPicks.Shown(1, Arrays.asList(1, 0));
 		Set<String> keys = new HashSet<>(Arrays.asList(
 				MapLibreMapWidget.startIconKey(shared, easy, first),
 				MapLibreMapWidget.startIconKey(shared, hard, second),
-				MapLibreMapWidget.startIconKey(shared, hard, twice),
+				MapLibreMapWidget.startIconKey(shared, hard, turned),
 				MapLibreMapWidget.startIconKey(shared, hard, alone),
 				MapLibreMapWidget.startIconKey(shared, faded, alone)));
 		assertEquals(5, keys.size());
 		assertEquals(MapLibreMapWidget.startIconKey(shared, easy, first),
 				MapLibreMapWidget.startIconKey(shared,
 						RouteStartPins.pinOf(shared, 0, route -> false, RouteNumbers.NONE),
-						new RouteStartPicks.Shown(0, Collections.singletonList(1))));
+						new RouteStartPicks.Shown(0, Arrays.asList(0, 1))));
 	}
 
 	@Test

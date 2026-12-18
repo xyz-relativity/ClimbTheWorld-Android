@@ -604,10 +604,10 @@ public class MapLibreMapWidget {
 				// The top of a route, and the start of a route relation or of a route way whose
 				// bottom has no pin of its own, leave the details to the route, as in the AR
 				// view. The pin of the routes starting at such a bottom shows one of them, with
-				// arrows beside its head to step to the others and their heads stacked behind its
-				// own, see RouteStartPins: a tap beside the head steps, one on the stack lists
-				// them, any other opens the route shown, faded out by the display filters or not,
-				// as any pin. The top of several routes lists them, see
+				// arrows beside its head to step to the others and a band of them all around it,
+				// see RouteStartPins: a tap beside the head steps, one on the band lists them,
+				// any other opens the route shown, faded out by the display filters or not, as
+				// any pin. The top of several routes lists them, see
 				// NodeDialogBuilder.showNodeInfoDialog; an editor, which takes the taps to add
 				// what is tapped, cannot tell which of them is meant, and has no use for a
 				// pitch of a route relation, which the anchor it starts from opens.
@@ -2067,8 +2067,9 @@ public class MapLibreMapWidget {
 	                               PreparedPins prepared) {
 		poi.setGhost(isGhost(poi.geoNode));
 		// The routes starting at a node with no pin of their own show the pin of one of them
-		// there, with arrows to the others the display filters let through and their heads
-		// stacked behind its own, see RouteStartPicks; faded out once they let none through.
+		// there, with arrows to the others the display filters let through and a band of them
+		// all around its head, the one shown under its pointer, see RouteStartPicks; faded out
+		// once they let none through.
 		RouteWay.Start start = null;
 		DisplayableGeoNode startPin = null;
 		RouteStartPicks.Shown shown = null;
@@ -2242,12 +2243,13 @@ public class MapLibreMapWidget {
 	 */
 	static String startIconKey(RouteWay.Start start, DisplayableGeoNode pin,
 	                           RouteStartPicks.Shown shown) {
+		// Where the band turns to, and the grades of its routes, which give the colours of its
+		// cells, and with them the arrows.
 		StringBuilder key = new StringBuilder("start")
-				.append(poiIconKey(pin));
-		// The grades of the heads stacked behind, which give their colours, and with them the
-		// arrows.
-		for (int behind : shown.behind()) {
-			key.append('|').append(start.pins.get(behind)
+				.append(poiIconKey(pin))
+				.append('@').append(shown.position());
+		for (int route : shown.band()) {
+			key.append('|').append(start.pins.get(route)
 					.getLevelId(ClimbingTags.KEY_GRADE_TAG));
 		}
 		return key.toString();

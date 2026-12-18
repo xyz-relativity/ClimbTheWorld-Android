@@ -44,6 +44,9 @@ public class DisplayableGeoNode {
 	// slices. The ring and what is on it are shown as see-through as the pin's circles.
 	public static final int GRADE_RING_COLOR = Color.rgb(0x90, 0x90, 0x90);
 	public static final int GRADE_RING_LINE_COLOR = Color.argb(0xb0, 0xff, 0xff, 0xff);
+	// How wide the ring is, out from the outline of the big circle, in dp; as wide, the band of
+	// the routes around the head of the pin of their start, see RouteStartPins.
+	public static final float GRADE_RING_WIDTH_DP = 6.8f;
 	public static final int POI_ICON_ALPHA_VISIBLE = 255;
 	public static final int POI_ICON_ALPHA_HIDDEN = 30;
 	// The same, for a view faded out with a pin the display filters leave out, as the names, rows
