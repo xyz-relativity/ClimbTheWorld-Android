@@ -546,9 +546,12 @@ public final class ClimbingGeometryBuilder {
 	/**
 	 * @param ghosted whether a route mapped as a way fades out like a ghost pin, see
 	 *                DisplayableGeoNode#setGhost
+	 * @param faded   whether a route mapped as a way fades as one of the others of its start,
+	 *                whose pin shows another, see RouteStartPicks.fades; less than a ghost
 	 */
 	public String buildWayGeoJson(List<GeometrySpec> geometries, double zoom,
-	                              Predicate<GeometrySpec> ghosted) {
+	                              Predicate<GeometrySpec> ghosted,
+	                              Predicate<GeometrySpec> faded) {
 		StringBuilder result = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
 		boolean firstFeature = true;
 		for (GeometrySpec geometry : geometries) {
@@ -560,14 +563,18 @@ public final class ClimbingGeometryBuilder {
 			}
 			firstFeature = false;
 			boolean ghost = geometry.route != null && ghosted.test(geometry);
+			float fade = !ghost && geometry.route != null && faded.test(geometry)
+					? DisplayableGeoNode.LINE_OTHER_ROUTE_ALPHA : 1;
 			result.append("{\"type\":\"Feature\",\"properties\":{\"")
 					.append(WAY_COLOR_PROPERTY).append("\":\"")
-					.append(toRgba(ghost ? toGhost(geometry.strokeColor) : geometry.strokeColor))
+					.append(toRgba(ghost ? toGhost(geometry.strokeColor)
+							: fade(geometry.strokeColor, fade)))
 					.append('\"');
 			if (geometry.route != null) {
 				int casingColor = DisplayableGeoNode.LINE_CASING_COLOR;
 				result.append(",\"").append(WAY_CASING_COLOR_PROPERTY).append("\":\"")
-						.append(toRgba(ghost ? toGhost(casingColor) : casingColor)).append('\"');
+						.append(toRgba(ghost ? toGhost(casingColor) : fade(casingColor, fade)))
+						.append('\"');
 			}
 			result.append("},\"geometry\":{\"type\":\"LineString\",\"coordinates\":");
 			appendCoordinates(result, geometry.coordinates, false);
@@ -681,6 +688,12 @@ public final class ClimbingGeometryBuilder {
 	 * The colour faded out as a pin the display filters leave out, see
 	 * DisplayableGeoNode#setGhost.
 	 */
+	// The colour, as see-through as the share of its alpha.
+	private static int fade(int color, float share) {
+		return share >= 1 ? color
+				: ColorUtils.setAlphaComponent(color, Math.round(Color.alpha(color) * share));
+	}
+
 	private static int toGhost(int color) {
 		return ColorUtils.setAlphaComponent(color,
 				Color.alpha(color) * DisplayableGeoNode.POI_ICON_ALPHA_HIDDEN / 255);

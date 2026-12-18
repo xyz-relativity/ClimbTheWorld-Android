@@ -7,7 +7,9 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.climbtheworld.app.map.widget.climbing.RouteRelation;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
+import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
 import com.climbtheworld.app.storage.database.OsmNode;
 
@@ -22,8 +24,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RunWith(RobolectricTestRunner.class)
 public class RouteLineTest {
@@ -117,7 +121,7 @@ public class RouteLineTest {
 
 		// Loaded again as it was, the top keeps its pin.
 		RouteLine reloaded = RouteLine.fromWay(way(routeWayTags(), bottom, top), nodes);
-		List<RouteWay.Top> stale = routeLines.setRoutes(Collections.singletonList(reloaded),
+		List<GeoNode> stale = routeLines.setRoutes(Collections.singletonList(reloaded),
 				Collections.emptyList());
 		assertEquals(Collections.singletonList(gone.top), stale);
 		assertSame(gone.top, stale.get(0));
@@ -145,7 +149,7 @@ public class RouteLineTest {
 		routeLines.setRoutes(Arrays.asList(first, last), Collections.emptyList());
 		RouteWay.Top shared = routeLines.getTop(top.osmID);
 		assertEquals(top.osmID, shared.getID());
-		assertEquals(Arrays.asList(first.bottom, last.bottom), shared.routes);
+		assertEquals(Arrays.asList(first.bottom, last.way.details), shared.routes);
 		assertEquals(Collections.singletonList(shared), new ArrayList<>(routeLines.getTops()));
 		assertNull(routeLines.getTop(bottom.osmID));
 
@@ -174,8 +178,147 @@ public class RouteLineTest {
 		assertSame(routeRelation.top, routeLines.getTop(top.osmID));
 		routeLines.setRoutes(Arrays.asList(last, pitch),
 				Collections.singletonList(routeRelation));
-		assertEquals(Arrays.asList(routeRelation.route, last.bottom),
+		assertEquals(Arrays.asList(routeRelation.route, last.way.details),
 				routeLines.getTop(top.osmID).routes);
+	}
+
+	@Test
+	public void bareBottomIsPinnedWithTheRouteAsOnTheMap() throws JSONException {
+		// As the OSM wiki maps it: a bare route_bottom, the details on the way.
+		OsmNode bare = node(5, 46.2258, -73.7403, new JSONObject()
+				.put("climbing", "route_bottom").put("sport", "climbing"));
+		OsmNode viewpoint = node(6, 46.2261, -73.7403, new JSONObject()
+				.put("tourism", "viewpoint"));
+		RouteLine route = RouteLine.fromWay(way(routeWayTags().put("name", "Spigolo")
+				.put("climbing:grade:uiaa", "6"), bare, viewpoint), nodes);
+		RouteLines routeLines = new RouteLines();
+		assertTrue(routeLines.setRoutes(Collections.singletonList(route),
+				Collections.emptyList()).isEmpty());
+
+		// Its start, and its top, at the viewpoint.
+		assertEquals(Collections.singletonList(route.way.start),
+				new ArrayList<>(routeLines.getStarts()));
+		assertEquals("Spigolo", route.way.start.getName());
+		assertSame(route.top, routeLines.getTop(viewpoint.osmID));
+		assertSame(route.way.details, route.top.routes.get(0));
+
+		// Loaded again as it was, its start keeps its pin; once the way changed, it goes.
+		RouteLine reloaded = RouteLine.fromWay(way(routeWayTags().put("name", "Spigolo")
+				.put("climbing:grade:uiaa", "6"), bare, viewpoint), nodes);
+		assertTrue(routeLines.setRoutes(Collections.singletonList(reloaded),
+				Collections.emptyList()).isEmpty());
+		RouteLine renamed = RouteLine.fromWay(way(routeWayTags().put("name", "Spigolo Bonatti")
+				.put("climbing:grade:uiaa", "6"), bare, viewpoint), nodes);
+		List<GeoNode> stale = routeLines.setRoutes(Collections.singletonList(renamed),
+				Collections.emptyList());
+		assertTrue(stale.contains(reloaded.way.start));
+		assertSame(renamed.way.start, routeLines.getStarts().iterator().next());
+
+		// The bottom of the next pitch has its start, which the top of the one below leaves it.
+		OsmNode upperTop = node(7, 46.2262, -73.7403, new JSONObject());
+		RouteLine upper = RouteLine.fromWay(way(routeWayTags(), viewpoint, upperTop), nodes);
+		stale = routeLines.setRoutes(Arrays.asList(renamed, upper), Collections.emptyList());
+		assertTrue(stale.contains(renamed.top));
+		assertNull(routeLines.getTop(viewpoint.osmID));
+		Set<Long> startIds = new HashSet<>();
+		for (RouteWay.Start start : routeLines.getStarts()) {
+			startIds.add(start.getID());
+		}
+		assertEquals(new HashSet<>(Arrays.asList(bare.osmID, viewpoint.osmID)), startIds);
+		assertTrue("Its line still ends there", routeLines.isTop(viewpoint.osmID));
+
+		// A pitch of a route relation leaves its start to the relation, and so does a route
+		// of its own starting where a route relation does.
+		OsmCollectionEntity relation = new OsmCollectionEntity(new JSONObject()
+				.put("type", "relation").put("id", 21237508L)
+				.put("members", new JSONArray().put(new JSONObject().put("type", "way")
+						.put("ref", 1568644445L).put("role", "")))
+				.put("tags", routeWayTags().put("type", "route").put("route", "climbing")));
+		relation.osmNodes = Arrays.asList(bare.osmID, viewpoint.osmID);
+		RouteRelation routeRelation = RouteRelation.fromRelation(relation, nodes);
+		RouteLine pitch = RouteLine.fromWay(way(routeWayTags(), bare, viewpoint), nodes,
+				routeRelation);
+		routeLines.setRoutes(Collections.singletonList(pitch),
+				Collections.singletonList(routeRelation));
+		assertTrue(routeLines.getStarts().isEmpty());
+		routeLines.setRoutes(Arrays.asList(pitch, renamed),
+				Collections.singletonList(routeRelation));
+		assertTrue(routeLines.getStarts().isEmpty());
+	}
+
+	@Test
+	public void routesStartingAtTheSameBareNodeShareItsPinAsOnTheMap() throws JSONException {
+		OsmNode bare = node(5, 46.2258, -73.7403, new JSONObject()
+				.put("climbing", "route_bottom").put("sport", "climbing"));
+		OsmNode leftTop = node(6, 46.2261, -73.7404, new JSONObject());
+		OsmNode rightTop = node(7, 46.2261, -73.7402, new JSONObject());
+		RouteLine hard = RouteLine.fromWay(wayWithId(10, routeWayTags().put("name", "Hard")
+				.put("climbing:grade:uiaa", "7"), bare, rightTop), nodes);
+		RouteLine easy = RouteLine.fromWay(wayWithId(20, routeWayTags().put("name", "Easy")
+				.put("climbing:grade:uiaa", "5"), bare, leftTop), nodes);
+		RouteLines routeLines = new RouteLines();
+		routeLines.setRoutes(Arrays.asList(hard, easy), Collections.emptyList());
+
+		// One start, of both, the easiest first; each its own top.
+		assertEquals(1, routeLines.getStarts().size());
+		RouteWay.Start shared = routeLines.getStarts().iterator().next();
+		assertEquals(bare.osmID, shared.getID());
+		assertEquals(Arrays.asList(easy.way.details, hard.way.details), shared.routes);
+		assertSame(hard.top, routeLines.getTop(rightTop.osmID));
+		assertSame(easy.top, routeLines.getTop(leftTop.osmID));
+
+		// Loaded again as they were, it keeps its pin; once one more route starts there, it
+		// goes, to be drawn with it.
+		assertTrue(routeLines.setRoutes(Arrays.asList(easy, hard), Collections.emptyList())
+				.isEmpty());
+		RouteLine another = RouteLine.fromWay(wayWithId(30, routeWayTags()
+				.put("name", "Another"), bare, leftTop), nodes);
+		List<GeoNode> stale = routeLines.setRoutes(Arrays.asList(easy, hard, another),
+				Collections.emptyList());
+		assertTrue(stale.contains(shared));
+		assertEquals(3, routeLines.getStarts().iterator().next().routes.size());
+	}
+
+	@Test
+	public void linesOfTheOthersOfAStartFadeAsOnTheMap() throws JSONException {
+		OsmNode bare = node(8, 46.2258, -73.7403, new JSONObject()
+				.put("climbing", "route_bottom").put("sport", "climbing"));
+		OsmNode top = node(9, 46.2261, -73.7404, new JSONObject());
+		RouteLine hard = RouteLine.fromWay(wayWithId(40, routeWayTags().put("name", "Hard")
+				.put("climbing:grade:uiaa", "7"), bare, top), nodes);
+		RouteLine easy = RouteLine.fromWay(wayWithId(50, routeWayTags().put("name", "Easy")
+				.put("climbing:grade:uiaa", "5"), bare, top), nodes);
+		RouteLine alone = RouteLine.fromWay(way(routeWayTags(), bottom(), top()), nodes);
+		RouteLines routeLines = new RouteLines();
+		routeLines.setRoutes(Arrays.asList(hard, easy, alone), Collections.emptyList());
+
+		// The pin shows the easiest first: the other fades.
+		assertFalse(routeLines.fades(easy, route -> true));
+		assertTrue(routeLines.fades(hard, route -> true));
+		RouteWay.Start start = null;
+		for (RouteWay.Start each : routeLines.getStarts()) {
+			if (each.getID() == bare.osmID) {
+				start = each;
+			}
+		}
+		RouteStartPicks.shared().step(start, route -> true, 1);
+		try {
+			assertTrue(routeLines.fades(easy, route -> true));
+			assertFalse(routeLines.fades(hard, route -> true));
+		} finally {
+			RouteStartPicks.shared().step(start, route -> true, -1);
+		}
+		// With only one let through, its pin has no arrow, and nothing fades.
+		assertFalse(routeLines.fades(hard, route -> route.getName().equals("Easy")));
+		// Nor a route whose bottom is a pin of its own.
+		assertFalse(routeLines.fades(alone, route -> true));
+	}
+
+	private static OsmCollectionEntity wayWithId(long id, JSONObject tags, OsmNode... path)
+			throws JSONException {
+		OsmCollectionEntity way = way(tags, path);
+		way.jsonNodeInfo.put("id", id);
+		return new OsmCollectionEntity(way.jsonNodeInfo);
 	}
 
 	@Test

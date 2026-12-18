@@ -3,6 +3,7 @@ package com.climbtheworld.app.augmentedreality;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
@@ -16,18 +17,21 @@ import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.map.DisplayableGeoNode;
 import com.climbtheworld.app.map.marker.MarkerUtils;
 import com.climbtheworld.app.map.marker.PoiMarkerDrawable;
+import com.climbtheworld.app.map.marker.RouteStartPins;
+import com.climbtheworld.app.map.widget.climbing.RouteNumbers;
+import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
+import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.sensors.camera.VirtualCamera;
-import com.climbtheworld.app.storage.database.ClimbingTags;
 import com.climbtheworld.app.storage.database.GeoNode;
-import com.climbtheworld.app.storage.database.OsmEntity;
 import com.climbtheworld.app.utils.Globals;
 import com.climbtheworld.app.utils.Vector2d;
 import com.climbtheworld.app.utils.Vector4d;
 import com.climbtheworld.app.utils.constants.UIConstants;
 import com.climbtheworld.app.utils.views.dialogs.NodeDialogBuilder;
 
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -56,7 +60,10 @@ public class AugmentedRealityViewManager {
 	private final Map<GeoNode, View> toDisplay = new HashMap<>(); //Visible POIs
 	// The pins out of view for now, invisible in the container, see hidePOIFromView.
 	private final HiddenPins<GeoNode, View> hiddenPins = new HiddenPins<>(MAX_HIDDEN_PINS);
-	private Map<Long, Integer> routeNumbers = Collections.emptyMap();
+	private RouteNumbers routeNumbers = RouteNumbers.NONE;
+	// Which routes of a start show their pin there, see RouteWay.Start: those the display
+	// filters leave out do not, as the pins they leave out.
+	private Predicate<GeoNode> routeShown = route -> true;
 	// The node whose pin is drawn see-through, and lets taps through, null for none, see
 	// setSeeThrough.
 	private Long seeThroughNodeId;
@@ -132,16 +139,64 @@ public class AugmentedRealityViewManager {
 
 		// Only POIs that pass the display filters reach this point, so they are all interactive.
 		// The top of a route, and the start of a route relation, open the route, see
-		// NodeDialogBuilder#showNodeInfoDialog.
+		// NodeDialogBuilder#showNodeInfoDialog, and the start of the routes whose bottom has no
+		// pin of its own the route it shows, but beside its head, which steps to another, and on
+		// the band above it, which lists them, see RouteStartPins.
+		float[] touch = {Float.NaN, Float.NaN};
+		newViewElement.setOnTouchListener((view, event) -> {
+			if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+				// In the pin's own pixels, however it is scaled and turned.
+				touch[0] = event.getX();
+				touch[1] = event.getY();
+			}
+			return false;
+		});
 		newViewElement.setOnClickListener(new View.OnClickListener() {
 			@Override
 			public void onClick(View view) {
-				NodeDialogBuilder.showNodeInfoDialog(parent, poi);
+				GeoNode tapped = tapped(poi, touch[0] - view.getWidth() / 2f,
+						view.getHeight() - touch[1]);
+				if (tapped != null) {
+					NodeDialogBuilder.showNodeInfoDialog(parent, tapped);
+				}
 			}
 		});
 		style(parent, newViewElement, poi);
 
 		return newViewElement;
+	}
+
+	/**
+	 * @param offsetPx         how far right of the middle of its pin the tap was, in the pin's
+	 *                         pixels
+	 * @param heightAboveTipPx how far above its tip, likewise
+	 * @return what a tap on the pin of the POI opens: for a start, the route it shows, see
+	 * RouteStartPicks, or itself, whose routes NodeDialogBuilder lists, for a tap on its band;
+	 * or else the POI; null when it stepped the start to another route, which its pin then shows,
+	 * see redrawStarts
+	 */
+	private GeoNode tapped(GeoNode poi, float offsetPx, float heightAboveTipPx) {
+		if (!(poi instanceof RouteWay.Start)) {
+			return poi;
+		}
+		RouteWay.Start start = (RouteWay.Start) poi;
+		RouteStartPicks.Shown shown = RouteStartPicks.shared().shown(start, routeShown);
+		RouteStartPins.Tap tap = RouteStartPins.tapAt(offsetPx, heightAboveTipPx, shown);
+		if (RouteStartPicks.shared().step(start, routeShown, tap.direction())) {
+			return null;
+		}
+		return tap == RouteStartPins.Tap.LIST ? start : start.routes.get(shown.index());
+	}
+
+	/**
+	 * Which routes of a start its pin steps through, see RouteStartPicks: those the display
+	 * filters let through. The pins drawn before a change are to go, see
+	 * AugmentedRealityScene.clearPins.
+	 *
+	 * @param routeShown whether a route shows, by its details
+	 */
+	public void setRouteFilter(Predicate<GeoNode> routeShown) {
+		this.routeShown = routeShown;
 	}
 
 	/**
@@ -210,11 +265,19 @@ public class AugmentedRealityViewManager {
 	}
 
 	private Drawable createIcon(AppCompatActivity parent, GeoNode poi) {
+		int alpha = isSeeThrough(poi) ? DisplayableGeoNode.POI_ICON_ALPHA_SEE_THROUGH
+				: DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE;
+		if (poi instanceof RouteWay.Start) {
+			// The pin of the route it shows, with arrows to the others the display filters let
+			// through and a band of them all around its head, as on the map.
+			RouteWay.Start start = (RouteWay.Start) poi;
+			RouteStartPicks.Shown shown = RouteStartPicks.shared().shown(start, routeShown);
+			return RouteStartPins.getDrawable(parent, start, RouteStartPins.pinOf(start,
+					shown.index(), route -> false, routeNumbers), shown, alpha);
+		}
 		DisplayableGeoNode displayable = new DisplayableGeoNode(poi);
-		displayable.setRouteNumber(getRouteNumber(routeNumbers, poi));
-		return createIcon(parent, displayable, isSeeThrough(poi)
-				? DisplayableGeoNode.POI_ICON_ALPHA_SEE_THROUGH
-				: DisplayableGeoNode.POI_ICON_ALPHA_VISIBLE);
+		displayable.setRouteNumber(routeNumbers.of(poi));
+		return createIcon(parent, displayable, alpha);
 	}
 
 	/**
@@ -235,29 +298,47 @@ public class AugmentedRealityViewManager {
 	}
 
 	/**
-	 * Sets the crag route numbers shown on the pins, keyed by node ID, and redraws the pins on
-	 * display whose number changed. The ones kept out of view are dropped instead, to be drawn
+	 * Redraws the pins of the starts on display, after one stepped to another route, here or in
+	 * another view, see RouteStartPicks. Those kept out of view are dropped instead, to be drawn
 	 * again once back in view.
 	 */
-	public void setRouteNumbers(AppCompatActivity parent, Map<Long, Integer> routeNumbers) {
-		Map<Long, Integer> previous = this.routeNumbers;
+	public void redrawStarts(AppCompatActivity parent) {
+		for (Map.Entry<GeoNode, View> entry : toDisplay.entrySet()) {
+			if (entry.getKey() instanceof RouteWay.Start) {
+				setIcon((ImageButton) entry.getValue(), createIcon(parent, entry.getKey()));
+			}
+		}
+		dropHidden(poi -> poi instanceof RouteWay.Start);
+	}
+
+	/**
+	 * Sets the crag route numbers shown on the pins, and redraws the pins on display whose
+	 * numbers changed. The ones kept out of view are dropped instead, to be drawn again once
+	 * back in view.
+	 */
+	public void setRouteNumbers(AppCompatActivity parent, RouteNumbers routeNumbers) {
+		RouteNumbers previous = this.routeNumbers;
 		this.routeNumbers = routeNumbers;
 		for (Map.Entry<GeoNode, View> entry : toDisplay.entrySet()) {
 			GeoNode poi = entry.getKey();
-			if (getRouteNumber(previous, poi) != getRouteNumber(routeNumbers, poi)) {
+			if (!numbersOf(previous, poi).equals(numbersOf(routeNumbers, poi))) {
 				setIcon((ImageButton) entry.getValue(), createIcon(parent, poi));
 			}
 		}
-		dropHidden(poi -> getRouteNumber(previous, poi) != getRouteNumber(routeNumbers, poi));
+		dropHidden(poi -> !numbersOf(previous, poi).equals(numbersOf(routeNumbers, poi)));
 	}
 
-	// The crag and area pins are relations, whose IDs may match a node's.
-	private static int getRouteNumber(Map<Long, Integer> routeNumbers, GeoNode poi) {
-		Integer routeNumber = routeNumbers.get(poi.osmID);
-		String osmType = poi.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE,
-				OsmEntity.EntityOsmType.node.name());
-		return routeNumber != null && OsmEntity.EntityOsmType.node.name().equals(osmType)
-				? routeNumber : 0;
+	// The numbers the pin of the POI shows: of each route of a start, or of the POI.
+	private static List<Integer> numbersOf(RouteNumbers routeNumbers, GeoNode poi) {
+		List<Integer> result = new ArrayList<>();
+		if (poi instanceof RouteWay.Start) {
+			for (GeoNode route : ((RouteWay.Start) poi).routes) {
+				result.add(routeNumbers.of(route));
+			}
+		} else {
+			result.add(routeNumbers.of(poi));
+		}
+		return result;
 	}
 
 	private void updateViewElement(View pButton, GeoNode poi, float stackOrder) {

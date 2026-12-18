@@ -281,11 +281,13 @@ public class ClimbingRouteCounterTest {
 		Map<Long, Integer> expected = new HashMap<>();
 		expected.put(10L, 1);
 		expected.put(13L, 3);
-		assertEquals(expected, counter.numberRoutes(crag));
+		assertEquals(expected, counter.numberRoutes(crag).nodes());
+		assertTrue(counter.numberRoutes(crag).ways().isEmpty());
 
 		OsmCollectionEntity area = addCollection(1, "relation", site("area"),
 				members("node", 10, "node", 13));
-		assertTrue(counter.numberRoutes(area).isEmpty());
+		assertTrue(counter.numberRoutes(area).nodes().isEmpty());
+		assertTrue(counter.numberRoutes(area).ways().isEmpty());
 	}
 
 	@Test
@@ -702,6 +704,48 @@ public class ClimbingRouteCounterTest {
 	}
 
 	@Test
+	public void numbersARouteWayAtABareBottom() throws JSONException {
+		// As the OSM wiki maps it: a bare route_bottom, the details on the way, whose pin is the
+		// start of the route, see RouteWay.Start.
+		addNode(10, route());
+		addNode(11, new JSONObject().put("tourism", "viewpoint"));
+		addCollection(20, "way", route("name", "Via dello Spigolo").put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(10L, 11L);
+		// Drawn from the top, with its details on a bottom of its own.
+		addNode(12, routeTop());
+		addNode(13, route("name", "Dharma"));
+		addCollection(21, "way", route().put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(12L, 13L);
+		addNode(14, route("name", "Apoplexie"));
+		// Another route from the same bare bottom, whose pin stands next to that of the first.
+		addNode(15, new JSONObject());
+		addCollection(22, "way", route("name", "Variante").put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(10L, 15L);
+		OsmCollectionEntity crag = addCollection(2, "relation", site("crag"),
+				members("way", 20, "way", 21, "node", 14, "way", 22));
+
+		// Each by its way, as they share the node.
+		RouteNumbers numbers = counter.numberRoutes(crag);
+		assertEquals(Collections.singletonMap(14L, 3), numbers.nodes());
+		Map<Long, Integer> expected = new HashMap<>();
+		expected.put(20L, 1);
+		expected.put(22L, 4);
+		assertEquals(expected, numbers.ways());
+		assertEquals(1, numbers.of(new GeoNode(new JSONObject().put("type", "way")
+				.put("id", 20L))));
+		assertEquals(4, numbers.of(new GeoNode(new JSONObject().put("type", "way")
+				.put("id", 22L))));
+		assertEquals(3, numbers.of(new GeoNode(new JSONObject().put("id", 14L))));
+		// The bare node has none of its own, and a relation of the same ID is no route.
+		assertEquals(0, numbers.of(new GeoNode(new JSONObject().put("type", "node")
+				.put("id", 10L))));
+		assertEquals(0, numbers.of(new GeoNode(new JSONObject().put("type", "relation")
+				.put("id", 14L))));
+		assertEquals(0, RouteNumbers.NONE.of(new GeoNode(new JSONObject().put("type", "way")
+				.put("id", 20L))));
+	}
+
+	@Test
 	public void numbersARouteRelationAtItsStart() throws JSONException {
 		OsmCollectionEntity crag = cragWithAMultiPitch();
 
@@ -709,7 +753,7 @@ public class ClimbingRouteCounterTest {
 		expected.put(40L, 1);
 		expected.put(10L, 2);
 		expected.put(41L, 3);
-		assertEquals(expected, counter.numberRoutes(crag));
+		assertEquals(expected, counter.numberRoutes(crag).nodes());
 	}
 
 	/**

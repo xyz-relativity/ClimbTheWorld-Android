@@ -653,11 +653,13 @@ public final class ClimbingRouteCounter {
 	 * to right along the wall, as on a topo. Route ways and relations among the members take a
 	 * number too, but a route top does not: it belongs to the route its bottom numbers.
 	 *
-	 * @return the number of each route node member, keyed by node ID, and of each route relation
-	 * member, keyed by the ID of the node it starts at; empty for anything but a crag relation.
+	 * @return the number of each route node member, by node ID, of each route relation member, by
+	 * the ID of the node it starts at, and of each route way member whose bottom has no pin of
+	 * its own, by way ID, as its pin shows it next to those of the other routes starting there,
+	 * see RouteWay.Start; none for anything but a crag relation
 	 */
-	public Map<Long, Integer> numberRoutes(OsmCollectionEntity crag) {
-		Map<Long, Integer> result = new HashMap<>();
+	public RouteNumbers numberRoutes(OsmCollectionEntity crag) {
+		RouteNumbers result = new RouteNumbers();
 		List<JSONObject> members = RelationMembers.of(crag.jsonNodeInfo);
 		if (crag.osmType != OsmEntity.EntityOsmType.relation
 				|| crag.entityClimbingType != OsmEntity.EntityClimbingType.crag
@@ -677,7 +679,7 @@ public final class ClimbingRouteCounter {
 			if (memberOsmType == OsmEntity.EntityOsmType.node) {
 				OsmNode node = nodes.get(memberId);
 				if (node != null && takesRouteNumber(node)) {
-					result.put(memberId, ++number);
+					result.putNode(memberId, ++number);
 				}
 				continue;
 			}
@@ -688,16 +690,35 @@ public final class ClimbingRouteCounter {
 					DataManager.collectionKey(memberOsmType, memberId));
 			if (collection != null && takesRouteNumber(collection)) {
 				++number;
-				// A route relation's pin is at its start, see RouteRelation.Start.
-				OsmNode start = collection.osmType == OsmEntity.EntityOsmType.relation
-						? RouteRelation.findStart(collection,
-						source.loadNodes(collection.osmNodes)) : null;
-				if (start != null) {
-					result.put(start.osmID, number);
-				}
+				numberPin(collection, number, result);
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * Numbers the pin of a route mapped as a way or a relation, a member of a crag: the start of
+	 * a route relation, see RouteRelation.Start, by its node, or a way whose bottom has no pin of
+	 * its own, see RouteWay.Start, by the way. A bottom with a pin of its own has a number of its
+	 * own, as a member of the crag.
+	 */
+	private void numberPin(OsmCollectionEntity route, int number, RouteNumbers numbers) {
+		if (route.osmNodes.isEmpty()) {
+			return;
+		}
+		Map<Long, OsmNode> routeNodes = source.loadNodes(route.osmNodes);
+		if (route.osmType == OsmEntity.EntityOsmType.relation) {
+			OsmNode start = RouteRelation.findStart(route, routeNodes);
+			if (start != null) {
+				numbers.putNode(start.osmID, number);
+			}
+			return;
+		}
+		Long bottomId = RouteWay.bottomNodeId(route.osmNodes, routeNodes::get);
+		OsmNode bottom = bottomId != null ? routeNodes.get(bottomId) : null;
+		if (bottom != null && !DataManager.hasPin(bottom)) {
+			numbers.putWay(route.osmID, number);
+		}
 	}
 
 	/** @return whether the member of a crag takes a route number; see numberRoutes. */

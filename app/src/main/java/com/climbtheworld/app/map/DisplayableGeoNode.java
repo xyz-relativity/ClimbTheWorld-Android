@@ -37,6 +37,10 @@ public class DisplayableGeoNode {
 	public static final int LINE_CASING_COLOR = Color.argb(0x80, 0, 0, 0);
 	public static final float LINE_WIDTH_DP = 3;
 	public static final float LINE_CASING_WIDTH_DP = 5;
+	// The lines of the routes starting at a node whose pin shows another of them, faded so that
+	// the line of the one shown stands out, see RouteStartPicks.fades: their alpha times this,
+	// still more than that of a route the display filters leave out, see POI_ICON_ALPHA_HIDDEN.
+	public static final float LINE_OTHER_ROUTE_ALPHA = 0.3f;
 	// How opaque the round pins fill their circles, see ic_poi_info.
 	public static final float POI_FILL_ALPHA = 0.95f;
 	// The ring of the grade chart around a crag's or area's pin, see PoiMarkerDrawable: a medium
@@ -44,6 +48,9 @@ public class DisplayableGeoNode {
 	// slices. The ring and what is on it are shown as see-through as the pin's circles.
 	public static final int GRADE_RING_COLOR = Color.rgb(0x90, 0x90, 0x90);
 	public static final int GRADE_RING_LINE_COLOR = Color.argb(0xb0, 0xff, 0xff, 0xff);
+	// How wide the ring is, out from the outline of the big circle, in dp; as wide, the band of
+	// the routes around the head of the pin of their start, see RouteStartPins.
+	public static final float GRADE_RING_WIDTH_DP = 6.8f;
 	public static final int POI_ICON_ALPHA_VISIBLE = 255;
 	public static final int POI_ICON_ALPHA_HIDDEN = 30;
 	// The same, for a view faded out with a pin the display filters leave out, as the names, rows
