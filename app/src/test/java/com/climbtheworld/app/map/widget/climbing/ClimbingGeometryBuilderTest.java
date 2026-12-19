@@ -563,7 +563,7 @@ public class ClimbingGeometryBuilderTest {
 	}
 
 	@Test
-	public void cragAndAreaHullsAreBuiltFromTheRouteStartsOnly() throws Exception {
+	public void cragAndAreaHullsAreBuiltAroundTheirRoutesOnly() throws Exception {
 		Map<Long, OsmNode> nodes = new HashMap<>();
 		node(nodes, 1L, 45.1, 24, new JSONObject()
 				.put("sport", "climbing")
@@ -578,34 +578,49 @@ public class ClimbingGeometryBuilderTest {
 				.put("climbing:grade:font", "6a"));
 		// Without sport=climbing, a route_bottom is still where a route starts.
 		node(nodes, 4L, 45.4, 24, new JSONObject().put("climbing", "route_bottom"));
-		// Left out: a top, a belay, and an outline of the rock.
 		node(nodes, 5L, 45.5, 24, new JSONObject()
 				.put("sport", "climbing")
 				.put("climbing", "route_top"));
+		// Left out: a belay, and an outline of the rock.
 		node(nodes, 6L, 45.6, 24, new JSONObject().put("climbing:bolt", "anchor"));
 		node(nodes, 7L, 45.7, 24, new JSONObject());
-		List<Long> all = Arrays.asList(1L, 2L, 3L, 4L, 5L, 6L, 7L);
-		List<MapCoordinate> starts = Arrays.asList(new MapCoordinate(45.1, 24),
+		// Of a route mapped as a way or a relation: a point along its line, and the anchor
+		// between two of its pitches.
+		node(nodes, 8L, 45.8, 24, new JSONObject());
+		node(nodes, 9L, 45.9, 24, new JSONObject().put("climbing:bolt", "anchor"));
+		List<Long> all = Arrays.asList(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L);
+		Set<Long> routeParts = new HashSet<>(Arrays.asList(1L, 8L, 9L, 5L));
+		List<MapCoordinate> routes = Arrays.asList(new MapCoordinate(45.1, 24),
 				new MapCoordinate(45.2, 24), new MapCoordinate(45.3, 24),
-				new MapCoordinate(45.4, 24));
+				new MapCoordinate(45.4, 24), new MapCoordinate(45.5, 24),
+				new MapCoordinate(45.8, 24), new MapCoordinate(45.9, 24));
 
 		for (String type : Arrays.asList("crag", "area")) {
 			OsmCollectionEntity relation = relation(1L, type);
 			relation.osmNodes = all;
-			assertEquals(type, starts, ClimbingGeometryBuilder.toCoordinates(relation, nodes));
-			// Without any route start, there is no hull.
+			assertEquals(type, routes,
+					ClimbingGeometryBuilder.toCoordinates(relation, nodes, routeParts));
+			// A top alone is still of a route.
 			relation.osmNodes = Arrays.asList(5L, 6L, 7L);
-			assertTrue(type, ClimbingGeometryBuilder.toCoordinates(relation, nodes).isEmpty());
+			assertEquals(type, Collections.singletonList(new MapCoordinate(45.5, 24)),
+					ClimbingGeometryBuilder.toCoordinates(relation, nodes,
+							Collections.emptySet()));
+			// Without any route, there is no hull.
+			relation.osmNodes = Arrays.asList(6L, 7L, 8L, 9L);
+			assertTrue(type, ClimbingGeometryBuilder.toCoordinates(relation, nodes,
+					Collections.emptySet()).isEmpty());
 		}
 		// Other relations, and ways, are drawn through all their nodes.
 		OsmCollectionEntity gym = gymRelation(2L);
 		gym.osmNodes = all;
-		assertEquals(7, ClimbingGeometryBuilder.toCoordinates(gym, nodes).size());
+		assertEquals(all.size(), ClimbingGeometryBuilder.toCoordinates(gym, nodes,
+				Collections.emptySet()).size());
 		OsmCollectionEntity gymWay = way(3L, new JSONObject()
 				.put("sport", "climbing")
 				.put("leisure", "sports_centre"));
 		gymWay.osmNodes = all;
-		assertEquals(7, ClimbingGeometryBuilder.toCoordinates(gymWay, nodes).size());
+		assertEquals(all.size(), ClimbingGeometryBuilder.toCoordinates(gymWay, nodes,
+				Collections.emptySet()).size());
 	}
 
 	@Test
@@ -648,7 +663,8 @@ public class ClimbingGeometryBuilderTest {
 		Map<Long, OsmNode> nodes = new HashMap<>();
 		OsmCollectionEntity way = routeWay(nodes);
 		way.osmNodes = Arrays.asList(11L, 12L);
-		List<MapCoordinate> line = ClimbingGeometryBuilder.toCoordinates(way, nodes);
+		List<MapCoordinate> line = ClimbingGeometryBuilder.toCoordinates(way, nodes,
+				Collections.emptySet());
 		// The bottom is in a crag of an area, which lists only where the route starts.
 		PinZoomWindows.Result zooms = PinZoomWindows.compute(Arrays.asList(
 				site(5L, false, new MapCoordinate(46.2259683, -73.7403424),
