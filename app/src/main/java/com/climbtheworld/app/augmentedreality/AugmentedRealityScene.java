@@ -121,9 +121,10 @@ public class AugmentedRealityScene {
 	// route, here or on another view, see RouteStartPicks.
 	private final Runnable startPicked = this::onStartPicked;
 	// Whether a route passes the display filters, by its details: those a pin of a start steps
-	// through, see RouteStartPicks. The filters are those of the time it is asked.
+	// through, see RouteStartPicks. The filters are those of the time it is asked, and the
+	// result is kept, see passesDisplayFilters, as the lines ask it each time they are drawn.
 	private final Predicate<GeoNode> routeShown = route -> this.displayFilters == null
-			|| this.displayFilters.matches(route);
+			|| passesDisplayFilters(route);
 	// Whether the next POI load reads them all anew, rather than only those not held yet, as a
 	// download may have changed the ones held, see refreshPois.
 	private boolean reloadHeldPois;

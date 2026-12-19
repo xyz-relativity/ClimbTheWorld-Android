@@ -51,9 +51,9 @@ public final class RouteStartPins {
 	private static final float BAND_OUTER_RADIUS_DP = HEAD_RADIUS_DP
 			+ DisplayableGeoNode.GRADE_RING_WIDTH_DP;
 	static final float BAND_HALF_ANGLE = 55;
-	// The lines between its cells and around it, and their fill, as that of the pin.
+	// The lines between its cells and around it. Their fill is as see-through as that of the
+	// pins, see DisplayableGeoNode.POI_FILL_ALPHA.
 	private static final float BAND_OUTLINE_DP = 0.75f;
-	private static final float BAND_FILL_ALPHA = 0.95f;
 	// The pointer over the band, pointing at it: how far above it, its height and half its width.
 	private static final float POINTER_GAP_DP = 1.5f;
 	private static final float POINTER_HEIGHT_DP = 7;
@@ -183,7 +183,7 @@ public final class RouteStartPins {
 			path.close();
 			fill.setColor(Globals.gradeToColorState(start.pins.get(index)
 					.getLevelId(ClimbingTags.KEY_GRADE_TAG)).getDefaultColor());
-			fill.setAlpha(Math.round(alpha * BAND_FILL_ALPHA));
+			fill.setAlpha(Math.round(alpha * DisplayableGeoNode.POI_FILL_ALPHA));
 			canvas.drawPath(path, fill);
 			canvas.drawPath(path, outline);
 		}

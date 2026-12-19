@@ -925,18 +925,12 @@ public final class ClimbingGeometryBuilder {
 		List<MapCoordinate> coordinates = new ArrayList<>();
 		for (Long nodeId : collection.osmNodes) {
 			OsmNode node = nodes.get(nodeId);
-			if (node != null && (!routesOnly || isRouteStart(node) || isRouteTop(node)
+			if (node != null && (!routesOnly || isRouteStart(node) || RouteWay.isRouteTop(node)
 					|| routePartNodes.contains(nodeId))) {
 				coordinates.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 			}
 		}
 		return coordinates;
-	}
-
-	/** @return whether the node is the top of a route, a route_top */
-	private static boolean isRouteTop(OsmNode node) {
-		return ClimbingTags.VALUE_ROUTE_TOP.equals(
-				node.getTags().optString(ClimbingTags.KEY_CLIMBING));
 	}
 
 	/**

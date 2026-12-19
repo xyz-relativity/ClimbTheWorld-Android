@@ -636,8 +636,7 @@ public final class ClimbingRouteCounter {
 					|| !visited.add(entityKey(OsmEntity.EntityOsmType.node.name(), node.osmID))) {
 				continue;
 			}
-			if (ClimbingTags.VALUE_ROUTE_TOP.equals(
-					node.getTags().optString(ClimbingTags.KEY_CLIMBING))) {
+			if (RouteWay.isRouteTop(node)) {
 				routeTops.add(node);
 			} else {
 				accumulator.addRoute(node);
@@ -737,8 +736,7 @@ public final class ClimbingRouteCounter {
 	/** @return whether the member of a crag takes a route number; see numberRoutes. */
 	public static boolean takesRouteNumber(OsmEntity member) {
 		return member.entityClimbingType == OsmEntity.EntityClimbingType.route
-				&& !ClimbingTags.VALUE_ROUTE_TOP.equals(
-				member.getTags().optString(ClimbingTags.KEY_CLIMBING));
+				&& !RouteWay.isRouteTop(member);
 	}
 
 	private void addContainedRouteCollections(OsmCollectionEntity parent, Set<String> visited,
