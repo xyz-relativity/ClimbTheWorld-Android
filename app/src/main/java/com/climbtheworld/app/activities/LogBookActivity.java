@@ -76,8 +76,8 @@ import java.util.Set;
 import needle.UiRelatedTask;
 
 /**
- * Lists the user's log book and bookmarks, on a tab each: the entries holding a note or a climbed
- * status, and the bookmarked ones. Each tab groups its entries by country, area and crag, each
+ * Lists the user's bookmarks and log book, on a tab each: the bookmarked entries, and those holding
+ * a note or a climbed status. Each tab groups its entries by country, area and crag, each
  * group collapsible and all collapsed at first, and filters them by text, climbed status and
  * element type. The user can edit, bookmark, locate or delete the entries, or save the log book,
  * bookmarks included, to a file and restore it.
@@ -436,9 +436,9 @@ public class LogBookActivity extends AppCompatActivity {
 	 * The tabs, in the order of the navigation bar's items.
 	 */
 	private enum Tab {
+		bookmarks(R.string.bookmarks, R.string.bookmarks_list_empty),
 		// The entries holding a note or a climbed status.
-		logBook(R.string.log_book_tab, R.string.log_book_list_empty),
-		bookmarks(R.string.bookmarks, R.string.bookmarks_list_empty);
+		logBook(R.string.log_book_tab, R.string.log_book_list_empty);
 
 		@StringRes
 		private final int titleId;
