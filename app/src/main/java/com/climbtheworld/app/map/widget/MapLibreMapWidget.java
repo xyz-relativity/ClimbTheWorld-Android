@@ -787,7 +787,10 @@ public class MapLibreMapWidget {
 		loadedStyleId = style.getId();
 		map.setMinZoomPreference(style.hasTerrainShading() ? TerrainShading.MAP_MIN_ZOOM
 				: MapLibreConstants.MINIMUM_ZOOM);
-		map.setStyle(style.getStyleUrl(), loadedStyle -> {
+		Style.Builder builder = style.getStyleJson() != null
+				? new Style.Builder().fromJson(style.getStyleJson())
+				: new Style.Builder().fromUri(style.getStyleUrl());
+		map.setStyle(builder, loadedStyle -> {
 			if (destroyed) {
 				return;
 			}

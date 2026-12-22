@@ -10,6 +10,7 @@ import com.climbtheworld.app.map.model.MapCameraState;
 import com.climbtheworld.app.map.model.MapCoordinate;
 import com.climbtheworld.app.map.style.MapStyleDefinition;
 import com.climbtheworld.app.map.style.MapStyleRegistry;
+import com.climbtheworld.app.map.style.SatelliteImagery;
 import com.climbtheworld.app.map.style.TerrainShading;
 
 import org.junit.Test;
@@ -211,9 +212,10 @@ public class MapContractTest {
 	}
 
 	@Test
-	public void styleRegistryCyclesLibertyColorReliefThenSlopes() {
+	public void styleRegistryCyclesLibertyColorReliefSlopesThenSatellite() {
 		assertEquals(Arrays.asList(MapStyleRegistry.OPEN_FREE_MAP_LIBERTY,
-				MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF, MapStyleRegistry.OPEN_FREE_MAP_SLOPES),
+				MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF, MapStyleRegistry.OPEN_FREE_MAP_SLOPES,
+				MapStyleRegistry.EOX_SATELLITE),
 				MapStyleRegistry.getAvailableStyles());
 	}
 
@@ -233,26 +235,60 @@ public class MapContractTest {
 		assertEquals(MapStyleRegistry.OPEN_FREE_MAP_COLOR_RELIEF,
 				MapStyleRegistry.getStyle("opentopomap"));
 		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
-			assertFalse(style.getStyleUrl().contains("opentopomap"));
+			String source = style.getStyleUrl() != null ? style.getStyleUrl()
+					: style.getStyleJson();
+			assertFalse(style.getId(), source.contains("opentopomap"));
 		}
 	}
 
 	@Test
-	public void styleRegistryOffersSlopesOverLibertyLast() {
+	public void styleRegistryOffersSlopesOverLibertyThird() {
 		MapStyleDefinition slopes = MapStyleRegistry.OPEN_FREE_MAP_SLOPES;
 		assertEquals(slopes, MapStyleRegistry.getStyle("openfreemap-slopes"));
 		assertEquals("openfreemap-slopes", slopes.getId());
 		assertEquals(MapStyleRegistry.OPEN_FREE_MAP_LIBERTY.getStyleUrl(), slopes.getStyleUrl());
-		List<MapStyleDefinition> styles = MapStyleRegistry.getAvailableStyles();
-		assertEquals(slopes, styles.get(styles.size() - 1));
+		assertEquals(slopes, MapStyleRegistry.getAvailableStyles().get(2));
 	}
 
 	@Test
-	public void styleRegistryShadesTheReliefOverEveryStyle() {
+	public void styleRegistryOffersTheSatelliteImageryLast() {
+		MapStyleDefinition satellite = MapStyleRegistry.EOX_SATELLITE;
+		assertEquals(satellite, MapStyleRegistry.getStyle("eox-satellite"));
+		assertEquals("eox-satellite", satellite.getId());
+		// It has no style endpoint: the application writes its style.
+		assertNull(satellite.getStyleUrl());
+		assertEquals(SatelliteImagery.styleJson(), satellite.getStyleJson());
+		List<MapStyleDefinition> styles = MapStyleRegistry.getAvailableStyles();
+		assertEquals(satellite, styles.get(styles.size() - 1));
+	}
+
+	@Test
+	public void styleRegistryLoadsEveryStyleFromAnEndpointOrFromItsJson() {
 		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
+			assertTrue(style.getId(),
+					(style.getStyleUrl() == null) != (style.getStyleJson() == null));
+		}
+	}
+
+	@Test
+	public void styleRegistryShadesTheReliefOverEveryLibertyStyle() {
+		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
+			if (style == MapStyleRegistry.EOX_SATELLITE) {
+				continue;
+			}
 			assertTrue(style.getId(), style.hasTerrainShading());
 			assertEquals(style.getId(), "waterway_tunnel", style.getShadingBelowLayerId());
 		}
+	}
+
+	@Test
+	public void styleRegistryLeavesTheSatelliteImageryAsItIs() {
+		// The imagery has the shadows and the colours of the ground itself.
+		MapStyleDefinition satellite = MapStyleRegistry.EOX_SATELLITE;
+		assertFalse(satellite.hasTerrainShading());
+		assertNull(satellite.getShadingBelowLayerId());
+		assertEquals(MapStyleDefinition.Ground.BASE_MAP, satellite.getGround());
+		assertNull(satellite.getGroundBelowLayerId());
 	}
 
 	@Test
@@ -292,6 +328,32 @@ public class MapContractTest {
 				new MapStyleDefinition("id", "Name", "https://example.org", "water");
 		assertFalse(plain.equals(shaded));
 		assertEquals(plain, new MapStyleDefinition("id", "Name", "https://example.org", null));
+	}
+
+	@Test
+	public void styleDefinitionsGivenAsJsonHaveNoEndpoint() {
+		MapStyleDefinition json = MapStyleDefinition.ofJson("id", "Name", "{\"version\":8}");
+		assertNull(json.getStyleUrl());
+		assertEquals("{\"version\":8}", json.getStyleJson());
+		assertFalse(json.hasTerrainShading());
+		assertEquals(MapStyleDefinition.Ground.BASE_MAP, json.getGround());
+		assertNull(new MapStyleDefinition("id", "Name", "https://example.org").getStyleJson());
+	}
+
+	@Test
+	public void styleDefinitionsDifferByTheirJson() {
+		MapStyleDefinition json = MapStyleDefinition.ofJson("id", "Name", "{\"version\":8}");
+		assertEquals(json, MapStyleDefinition.ofJson("id", "Name", "{\"version\":8}"));
+		assertEquals(json.hashCode(),
+				MapStyleDefinition.ofJson("id", "Name", "{\"version\":8}").hashCode());
+		assertFalse(json.equals(MapStyleDefinition.ofJson("id", "Name", "{}")));
+		assertFalse(json.equals(new MapStyleDefinition("id", "Name", "https://example.org")));
+		assertFalse(new MapStyleDefinition("id", "Name", "https://example.org").equals(json));
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void styleDefinitionRejectsAnEmptyJson() {
+		MapStyleDefinition.ofJson("id", "Name", " ");
 	}
 
 	@Test

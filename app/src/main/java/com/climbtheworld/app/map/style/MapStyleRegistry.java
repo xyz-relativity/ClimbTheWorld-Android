@@ -41,9 +41,16 @@ public final class MapStyleRegistry {
 			LIBERTY_SHADING_BELOW,
 			MapStyleDefinition.Ground.SLOPES,
 			LIBERTY_GROUND_BELOW);
+	// The satellite imagery of EOX under its overlay of OpenStreetMap data, see SatelliteImagery.
+	// Its relief is not shaded: the imagery has the shadows of the ground itself.
+	public static final MapStyleDefinition EOX_SATELLITE = MapStyleDefinition.ofJson(
+			"eox-satellite",
+			"Satellite",
+			SatelliteImagery.styleJson());
 
 	private static final List<MapStyleDefinition> AVAILABLE_STYLES = Collections.unmodifiableList(
-			Arrays.asList(OPEN_FREE_MAP_LIBERTY, OPEN_FREE_MAP_COLOR_RELIEF, OPEN_FREE_MAP_SLOPES));
+			Arrays.asList(OPEN_FREE_MAP_LIBERTY, OPEN_FREE_MAP_COLOR_RELIEF, OPEN_FREE_MAP_SLOPES,
+					EOX_SATELLITE));
 	// The styles no longer offered, by the id saved for them, and the style shown in their place.
 	private static final Map<String, MapStyleDefinition> REPLACED_STYLES =
 			Collections.singletonMap("opentopomap", OPEN_FREE_MAP_COLOR_RELIEF);
