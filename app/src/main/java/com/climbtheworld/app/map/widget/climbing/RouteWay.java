@@ -5,6 +5,7 @@ import com.climbtheworld.app.storage.DataManager;
 import com.climbtheworld.app.storage.database.ClimbingTags;
 import com.climbtheworld.app.storage.database.GeoNode;
 import com.climbtheworld.app.storage.database.OsmCollectionEntity;
+import com.climbtheworld.app.storage.database.OsmEntity;
 import com.climbtheworld.app.storage.database.OsmNode;
 import com.climbtheworld.app.utils.Globals;
 
@@ -400,8 +401,9 @@ public final class RouteWay {
 		return route.jsonNodeInfo.optString(ClimbingTags.KEY_TYPE);
 	}
 
-	static boolean isRouteTop(OsmNode node) {
+	/** @return whether the element is the top of a route, a route_top */
+	static boolean isRouteTop(OsmEntity element) {
 		return ClimbingTags.VALUE_ROUTE_TOP.equals(
-				node.getTags().optString(ClimbingTags.KEY_CLIMBING));
+				element.getTags().optString(ClimbingTags.KEY_CLIMBING));
 	}
 }

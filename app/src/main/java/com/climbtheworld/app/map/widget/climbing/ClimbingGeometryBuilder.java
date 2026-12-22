@@ -253,9 +253,14 @@ public final class ClimbingGeometryBuilder {
 		List<GeometrySpec> result = new ArrayList<>();
 		for (OsmCollectionEntity collection : collections) {
 			Map<Long, OsmNode> nodes = nodesOf(collection, loadedNodes);
-			List<MapCoordinate> coordinates = toCoordinates(collection, nodes);
+			ClimbingRouteCounter.RouteSummary routes =
+					collection.entityClimbingType == OsmEntity.EntityClimbingType.area
+							|| collection.entityClimbingType == OsmEntity.EntityClimbingType.crag
+							? routeCounter.summarize(collection, nodes) : null;
+			List<MapCoordinate> coordinates = toCoordinates(collection, nodes,
+					routes != null ? routes.getRoutePartNodes() : Collections.emptySet());
 			// Hulls are drawn around any number of points, but a way needs two for its line.
-			// A crag or area without any route start has no hull, see toCoordinates.
+			// A crag or area without any route has no hull, see toCoordinates.
 			if (coordinates.isEmpty() || (coordinates.size() < 2
 					&& collection.osmType == OsmEntity.EntityOsmType.way)) {
 				continue;
@@ -265,10 +270,7 @@ public final class ClimbingGeometryBuilder {
 			List<GeoNode.ClimbingStyle> pinStyles =
 					GeoNode.getClimbingStyles(collection.getTags());
 			SortedMap<Integer, Integer> pinGrades = Collections.emptySortedMap();
-			if (collection.entityClimbingType == OsmEntity.EntityClimbingType.area
-					|| collection.entityClimbingType == OsmEntity.EntityClimbingType.crag) {
-				ClimbingRouteCounter.RouteSummary routes =
-						routeCounter.summarize(collection, nodes);
+			if (routes != null) {
 				routeCount = routes.getMatchingRouteCount();
 				routeCountFiltered = routes.isFiltered();
 				pinStyles = ClimbingRouteCounter.pinStyles(collection, routes);
@@ -905,19 +907,26 @@ public final class ClimbingGeometryBuilder {
 	}
 
 	/**
-	 * The hull of a crag or area relation is drawn around the starts of its routes only, leaving
-	 * out their tops, belays and any outline of the rock mapped with them; without any route
-	 * start, it has none. Anything else is drawn through all its nodes.
+	 * The hull of a crag or area relation is drawn around its routes only: where they start,
+	 * their tops, and the whole of those mapped as ways and relations, the anchors between their
+	 * pitches and the points along their lines included. It leaves out belays and any outline of
+	 * the rock mapped with them; without any route, it has none. Anything else is drawn through
+	 * all its nodes.
+	 *
+	 * @param routePartNodes the nodes of the routes mapped as ways and relations the collection
+	 *                       holds, see ClimbingRouteCounter.RouteSummary.getRoutePartNodes
 	 */
 	static List<MapCoordinate> toCoordinates(OsmCollectionEntity collection,
-	                                         Map<Long, OsmNode> nodes) {
-		boolean routeStartsOnly = collection.osmType == OsmEntity.EntityOsmType.relation
+	                                         Map<Long, OsmNode> nodes,
+	                                         Set<Long> routePartNodes) {
+		boolean routesOnly = collection.osmType == OsmEntity.EntityOsmType.relation
 				&& (collection.entityClimbingType == OsmEntity.EntityClimbingType.area
 				|| collection.entityClimbingType == OsmEntity.EntityClimbingType.crag);
 		List<MapCoordinate> coordinates = new ArrayList<>();
 		for (Long nodeId : collection.osmNodes) {
 			OsmNode node = nodes.get(nodeId);
-			if (node != null && (!routeStartsOnly || isRouteStart(node))) {
+			if (node != null && (!routesOnly || isRouteStart(node) || RouteWay.isRouteTop(node)
+					|| routePartNodes.contains(nodeId))) {
 				coordinates.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 			}
 		}

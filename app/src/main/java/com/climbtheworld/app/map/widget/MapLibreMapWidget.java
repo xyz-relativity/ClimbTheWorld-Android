@@ -634,7 +634,8 @@ public class MapLibreMapWidget {
 				// pitch of a route relation, which the anchor it starts from opens.
 				if (poi != null && poi.geoNode instanceof RouteWay.Start) {
 					RouteWay.Start start = (RouteWay.Start) poi.geoNode;
-					Predicate<GeoNode> steppable = route -> !isGhost(route);
+					NodeDisplayFilters.Settings filters = displayFilters();
+					Predicate<GeoNode> steppable = route -> !isGhost(route, filters);
 					RouteStartPicks.Shown shown = RouteStartPicks.shared().shown(start, steppable);
 					PointF node = map.getProjection().toScreenLocation(
 							new LatLng(start.decimalLatitude, start.decimalLongitude));
@@ -647,10 +648,10 @@ public class MapLibreMapWidget {
 						if (onPoiClickListener != null) {
 							return true;
 						}
-						poi = new DisplayableGeoNode(start, !isGhost(start));
+						poi = new DisplayableGeoNode(start, !isGhost(start, filters));
 					} else {
 						GeoNode route = start.routes.get(shown.index());
-						poi = new DisplayableGeoNode(route, !isGhost(route));
+						poi = new DisplayableGeoNode(route, !isGhost(route, filters));
 					}
 				} else if (poi != null && poi.geoNode instanceof RouteStandIn) {
 					List<GeoNode> routes = ((RouteStandIn) poi.geoNode).routes;
@@ -831,7 +832,10 @@ public class MapLibreMapWidget {
 				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
 		loadedStyleId = style.getId();
 		applyMinZoom(style);
-		map.setStyle(style.getStyleUrl(), loadedStyle -> {
+		Style.Builder builder = style.getStyleJson() != null
+				? new Style.Builder().fromJson(style.getStyleJson())
+				: new Style.Builder().fromUri(style.getStyleUrl());
+		map.setStyle(builder, loadedStyle -> {
 			if (destroyed) {
 				return;
 			}
@@ -1717,14 +1721,15 @@ public class MapLibreMapWidget {
 		if (canceled.getAsBoolean()) {
 			return;
 		}
+		NodeDisplayFilters.Settings filters = displayFilters();
 		pendingWayGeoJson = climbingGeometryBuilder.buildWayGeoJson(
 				pendingClimbingGeometry, zoom,
-				geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited),
-				this::isOtherRouteOfStart);
+				geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited, filters),
+				geometry -> isOtherRouteOfStart(geometry, filters));
 		if (canceled.getAsBoolean()) {
 			return;
 		}
-		pendingClusterGeoJson = buildClusterGeoJson(zoom);
+		pendingClusterGeoJson = buildClusterGeoJson(zoom, filters);
 	}
 
 	/**
@@ -1841,17 +1846,29 @@ public class MapLibreMapWidget {
 	 * Whether the POI shows as a ghost. The start of a route relation goes with the route, the
 	 * top of routes with the last of them the display filters leave, and the anchor pitches
 	 * start from with their routes.
+	 *
+	 * @param filters the display filters, see displayFilters
 	 */
-	private boolean isGhost(GeoNode poi) {
+	private boolean isGhost(GeoNode poi, NodeDisplayFilters.Settings filters) {
 		if (forceGhostPois) {
 			return true;
 		}
 		for (GeoNode route : RouteStandIn.filteredBy(poi)) {
-			if (NodeDisplayFilters.matchFilters(configs, route)) {
+			if (filters.matches(route)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * The display filters as they are set now, to test all the POIs of one drawing against, see
+	 * isGhost: reading them takes the stored settings apart, too much to do for each pin of a
+	 * wide view. Null in the editors, which fade every pin out whatever the filters, and read
+	 * none.
+	 */
+	private NodeDisplayFilters.Settings displayFilters() {
+		return forceGhostPois ? null : NodeDisplayFilters.read(configs);
 	}
 
 	/**
@@ -1873,11 +1890,14 @@ public class MapLibreMapWidget {
 	 * Whether the line of a route mapped as a way fades, as one of the others of the routes
 	 * starting at its bottom, whose pin shows another, see RouteStartPicks.fades. Read off the
 	 * UI thread, where the lines are drawn.
+	 *
+	 * @param filters the display filters, see displayFilters
 	 */
-	private boolean isOtherRouteOfStart(ClimbingGeometryBuilder.GeometrySpec geometry) {
+	private boolean isOtherRouteOfStart(ClimbingGeometryBuilder.GeometrySpec geometry,
+	                                    NodeDisplayFilters.Settings filters) {
 		return geometry.route.start != null && RouteStartPicks.shared().fades(
-				loadedStarts.get(geometry.route.start.getID()), route -> !isGhost(route),
-				geometry.route.details);
+				loadedStarts.get(geometry.route.start.getID()),
+				route -> !isGhost(route, filters), geometry.route.details);
 	}
 
 	/**
@@ -1908,10 +1928,11 @@ public class MapLibreMapWidget {
 			protected String doWork() {
 				// On the map executor, as the geometry it reads.
 				Set<String> edited = preparedEditedCollections;
+				NodeDisplayFilters.Settings filters = displayFilters();
 				return climbingGeometryBuilder.buildWayGeoJson(pendingClimbingGeometry,
 						pendingClimbingZoom,
-						geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited),
-						MapLibreMapWidget.this::isOtherRouteOfStart);
+						geometry -> isRouteGhost(geometry, loadedPitchRoutes, edited, filters),
+						geometry -> isOtherRouteOfStart(geometry, filters));
 			}
 
 			@Override
@@ -1939,9 +1960,11 @@ public class MapLibreMapWidget {
 	 *
 	 * @param pitchRoutes the route relations by the IDs of their pitches
 	 * @param edited      the collections being edited, see editedCollections
+	 * @param filters     the display filters, see displayFilters
 	 */
 	private boolean isRouteGhost(ClimbingGeometryBuilder.GeometrySpec geometry,
-	                             Map<Long, RouteRelation> pitchRoutes, Set<String> edited) {
+	                             Map<Long, RouteRelation> pitchRoutes, Set<String> edited,
+	                             NodeDisplayFilters.Settings filters) {
 		RouteRelation routeRelation = pitchRoutes.get(geometry.collection.osmID);
 		if (forceGhostPois) {
 			return !edited.contains(routeRelation != null
@@ -1949,9 +1972,9 @@ public class MapLibreMapWidget {
 					: ClimbingGeometryBuilder.collectionKey(geometry.collection));
 		}
 		if (routeRelation != null) {
-			return isGhost(routeRelation.route);
+			return isGhost(routeRelation.route, filters);
 		}
-		return isGhost(geometry.route.details);
+		return isGhost(geometry.route.details, filters);
 	}
 
 	/**
@@ -2013,8 +2036,10 @@ public class MapLibreMapWidget {
 	 * Also fills {@link #pendingClusterPois}, so a tapped cluster's leaves can be resolved back to
 	 * their POIs. The POIs a display filter fades out are left out, so the clusters count only
 	 * those that match, and wear the filter badge for it.
+	 *
+	 * @param filters the display filters, see displayFilters
 	 */
-	private String buildClusterGeoJson(double zoom) {
+	private String buildClusterGeoJson(double zoom, NodeDisplayFilters.Settings filters) {
 		Map<Long, DisplayableGeoNode> clusterPois = new HashMap<>();
 		List<String> features = new ArrayList<>();
 		if (zoom < MapZoomLevels.AREA_MIN) {
@@ -2024,7 +2049,7 @@ public class MapLibreMapWidget {
 					continue;
 				}
 				// The start of a route relation goes with the route, as its pin does.
-				if (!forceGhostPois && isGhost(poi.geoNode)) {
+				if (!forceGhostPois && isGhost(poi.geoNode, filters)) {
 					continue;
 				}
 				long markerId = markerId(poi.geoNode);
@@ -2035,7 +2060,7 @@ public class MapLibreMapWidget {
 			}
 		}
 		pendingClusterPois = clusterPois;
-		pendingClusterFiltered = !forceGhostPois && NodeDisplayFilters.hasFilters(configs);
+		pendingClusterFiltered = filters != null && filters.hasFilters();
 		return ClimbingGeometryBuilder.featureCollection(features);
 	}
 
@@ -2218,11 +2243,12 @@ public class MapLibreMapWidget {
 			@Override
 			protected PreparedPins doWork() {
 				PreparedPins prepared = new PreparedPins();
+				NodeDisplayFilters.Settings filters = displayFilters();
 				for (DisplayableGeoNode poi : pois) {
 					if (isCanceled()) {
 						break;
 					}
-					preparePoiFeature(poi, registeredImages, prepared);
+					preparePoiFeature(poi, registeredImages, prepared, filters);
 				}
 				return prepared;
 			}
@@ -2259,10 +2285,11 @@ public class MapLibreMapWidget {
 	 * UI thread.
 	 *
 	 * @param registeredImages the pin images in the style when the drawing started
+	 * @param filters          the display filters, see displayFilters
 	 */
 	private void preparePoiFeature(DisplayableGeoNode poi, Set<String> registeredImages,
-	                               PreparedPins prepared) {
-		poi.setGhost(isGhost(poi.geoNode));
+	                               PreparedPins prepared, NodeDisplayFilters.Settings filters) {
+		poi.setGhost(isGhost(poi.geoNode, filters));
 		// The routes starting at a node with no pin of their own show the pin of one of them
 		// there, with arrows to the others the display filters let through and a band of them
 		// all around its head, the one shown under its pointer, see RouteStartPicks; faded out
@@ -2272,9 +2299,9 @@ public class MapLibreMapWidget {
 		RouteStartPicks.Shown shown = null;
 		if (poi.geoNode instanceof RouteWay.Start) {
 			start = (RouteWay.Start) poi.geoNode;
-			shown = RouteStartPicks.shared().shown(start, route -> !isGhost(route));
-			startPin = RouteStartPins.pinOf(start, shown.index(), this::isGhost,
-					loadedRouteNumbers);
+			shown = RouteStartPicks.shared().shown(start, route -> !isGhost(route, filters));
+			startPin = RouteStartPins.pinOf(start, shown.index(),
+					route -> isGhost(route, filters), loadedRouteNumbers);
 		}
 		String iconKey = startPin != null ? startIconKey(start, startPin, shown)
 				: poiIconKey(poi);

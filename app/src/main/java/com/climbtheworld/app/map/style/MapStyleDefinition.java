@@ -3,7 +3,8 @@ package com.climbtheworld.app.map.style;
 import java.util.Objects;
 
 /**
- * A named MapLibre style endpoint available to the application.
+ * A named MapLibre style available to the application: a style endpoint, or a style the
+ * application writes itself, see {@link #ofJson}.
  */
 public final class MapStyleDefinition {
 	/**
@@ -33,7 +34,10 @@ public final class MapStyleDefinition {
 
 	private final String id;
 	private final String displayName;
+	// Null for a style given as JSON.
 	private final String styleUrl;
+	// The style itself, for one with no endpoint; null for a style at an endpoint.
+	private final String styleJson;
 	// The layer of the style the relief is shaded under, see TerrainShading; null for none.
 	private final String shadingBelowLayerId;
 	private final Ground ground;
@@ -62,9 +66,16 @@ public final class MapStyleDefinition {
 	 */
 	public MapStyleDefinition(String id, String displayName, String styleUrl,
 			String shadingBelowLayerId, Ground ground, String groundBelowLayerId) {
+		this(id, displayName, requireNonEmpty(styleUrl, "styleUrl"), null, shadingBelowLayerId,
+				ground, groundBelowLayerId);
+	}
+
+	private MapStyleDefinition(String id, String displayName, String styleUrl, String styleJson,
+			String shadingBelowLayerId, Ground ground, String groundBelowLayerId) {
 		this.id = requireNonEmpty(id, "id");
 		this.displayName = requireNonEmpty(displayName, "displayName");
-		this.styleUrl = requireNonEmpty(styleUrl, "styleUrl");
+		this.styleUrl = styleUrl;
+		this.styleJson = styleJson;
 		this.shadingBelowLayerId = shadingBelowLayerId == null ? null
 				: requireNonEmpty(shadingBelowLayerId, "shadingBelowLayerId");
 		if (ground == null) {
@@ -79,6 +90,16 @@ public final class MapStyleDefinition {
 		} else {
 			this.groundBelowLayerId = requireNonEmpty(groundBelowLayerId, "groundBelowLayerId");
 		}
+	}
+
+	/**
+	 * @param styleJson the MapLibre style itself, for a base map with no style endpoint, as one
+	 *                  of raster tiles
+	 * @return a style drawn as it is given: its relief is not shaded, its ground is its own
+	 */
+	public static MapStyleDefinition ofJson(String id, String displayName, String styleJson) {
+		return new MapStyleDefinition(id, displayName, null,
+				requireNonEmpty(styleJson, "styleJson"), null, Ground.BASE_MAP, null);
 	}
 
 	private static String requireNonEmpty(String value, String name) {
@@ -96,8 +117,19 @@ public final class MapStyleDefinition {
 		return displayName;
 	}
 
+	/**
+	 * @return the endpoint of the style, null for a style given as JSON, see
+	 * {@link #getStyleJson}
+	 */
 	public String getStyleUrl() {
 		return styleUrl;
+	}
+
+	/**
+	 * @return the style itself, null for a style at an endpoint, see {@link #getStyleUrl}
+	 */
+	public String getStyleJson() {
+		return styleJson;
 	}
 
 	/**
@@ -140,7 +172,8 @@ public final class MapStyleDefinition {
 		MapStyleDefinition definition = (MapStyleDefinition) other;
 		return id.equals(definition.id)
 				&& displayName.equals(definition.displayName)
-				&& styleUrl.equals(definition.styleUrl)
+				&& Objects.equals(styleUrl, definition.styleUrl)
+				&& Objects.equals(styleJson, definition.styleJson)
 				&& Objects.equals(shadingBelowLayerId, definition.shadingBelowLayerId)
 				&& ground == definition.ground
 				&& Objects.equals(groundBelowLayerId, definition.groundBelowLayerId);
@@ -148,7 +181,7 @@ public final class MapStyleDefinition {
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(id, displayName, styleUrl, shadingBelowLayerId, ground,
+		return Objects.hash(id, displayName, styleUrl, styleJson, shadingBelowLayerId, ground,
 				groundBelowLayerId);
 	}
 }

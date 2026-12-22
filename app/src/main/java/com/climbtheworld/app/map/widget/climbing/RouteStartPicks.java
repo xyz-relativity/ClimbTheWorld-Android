@@ -95,7 +95,9 @@ public final class RouteStartPicks {
 	 * @param route     the route, by its details, see RouteWay.details
 	 */
 	public boolean fades(RouteWay.Start start, Predicate<GeoNode> steppable, GeoNode route) {
-		if (start == null) {
+		// The pin of a single route has no arrow, as most: nothing to work out, for what the AR
+		// view asks of every line each time it draws them.
+		if (start == null || start.routes.size() < 2) {
 			return false;
 		}
 		Shown shown = shown(start, steppable);

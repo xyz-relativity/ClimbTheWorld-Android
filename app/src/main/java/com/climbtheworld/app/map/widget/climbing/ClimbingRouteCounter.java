@@ -74,6 +74,7 @@ public final class ClimbingRouteCounter {
 		private final int minGrade;
 		private final int maxGrade;
 		private final List<String> routeNames;
+		private final Set<Long> routePartNodes;
 
 		private RouteSummary(int routeCount, int matchingRouteCount, boolean filtered,
 		                     boolean gradeHalo,
@@ -87,7 +88,7 @@ public final class ClimbingRouteCounter {
 		                     SortedMap<Integer, Integer> gradeCounts,
 		                     SortedMap<Integer, Integer> matchingGradeCounts,
 		                     double minLength, double maxLength, int minGrade, int maxGrade,
-		                     List<String> routeNames) {
+		                     List<String> routeNames, Set<Long> routePartNodes) {
 			this.routeCount = routeCount;
 			this.matchingRouteCount = matchingRouteCount;
 			this.filtered = filtered;
@@ -106,6 +107,7 @@ public final class ClimbingRouteCounter {
 			this.minGrade = minGrade;
 			this.maxGrade = maxGrade;
 			this.routeNames = Collections.unmodifiableList(routeNames);
+			this.routePartNodes = Collections.unmodifiableSet(routePartNodes);
 		}
 
 		/** The count of all the routes, whatever the route filter; the rest of it covers them all. */
@@ -244,6 +246,16 @@ public final class ClimbingRouteCounter {
 		public List<String> getRouteNames() {
 			return routeNames;
 		}
+
+		/**
+		 * The nodes of the routes mapped as ways and relations among those counted, nested
+		 * members' included: their bottoms, their tops, the anchors between their pitches and
+		 * the points along their lines. The hull of a crag or area is drawn around them, see
+		 * ClimbingGeometryBuilder.toCoordinates.
+		 */
+		public Set<Long> getRoutePartNodes() {
+			return routePartNodes;
+		}
 	}
 
 	public static final int UNKNOWN_GRADE = -1;
@@ -339,12 +351,13 @@ public final class ClimbingRouteCounter {
 			counts.put(key, current == null ? 1 : current + 1);
 		}
 
-		private RouteSummary build() {
+		/** @param routePartNodes see RouteSummary.getRoutePartNodes */
+		private RouteSummary build(Set<Long> routePartNodes) {
 			return new RouteSummary(routeCount, matchingRouteCount,
 					routeFilter != null && routeCount > 0, gradeHalo, styleCounts, styleGradeCounts,
 					unstyledGradeCounts, matchingStyleCounts, matchingStyleGradeCounts,
 					matchingUnstyledGradeCounts, gradeCounts, matchingGradeCounts, minLength,
-					maxLength, minGrade, maxGrade, routeNames);
+					maxLength, minGrade, maxGrade, routeNames, routePartNodes);
 		}
 	}
 
@@ -587,7 +600,7 @@ public final class ClimbingRouteCounter {
 		if (node.entityClimbingType == OsmEntity.EntityClimbingType.route) {
 			accumulator.addRoute(node);
 		}
-		return accumulator.build();
+		return accumulator.build(Collections.emptySet());
 	}
 
 	public RouteSummary summarize(OsmCollectionEntity collection) {
@@ -623,8 +636,7 @@ public final class ClimbingRouteCounter {
 					|| !visited.add(entityKey(OsmEntity.EntityOsmType.node.name(), node.osmID))) {
 				continue;
 			}
-			if (ClimbingTags.VALUE_ROUTE_TOP.equals(
-					node.getTags().optString(ClimbingTags.KEY_CLIMBING))) {
+			if (RouteWay.isRouteTop(node)) {
 				routeTops.add(node);
 			} else {
 				accumulator.addRoute(node);
@@ -645,7 +657,7 @@ public final class ClimbingRouteCounter {
 				accumulator.addRoute(routeTop);
 			}
 		}
-		return accumulator.build();
+		return accumulator.build(routePartNodes);
 	}
 
 	/**
@@ -724,8 +736,7 @@ public final class ClimbingRouteCounter {
 	/** @return whether the member of a crag takes a route number; see numberRoutes. */
 	public static boolean takesRouteNumber(OsmEntity member) {
 		return member.entityClimbingType == OsmEntity.EntityClimbingType.route
-				&& !ClimbingTags.VALUE_ROUTE_TOP.equals(
-				member.getTags().optString(ClimbingTags.KEY_CLIMBING));
+				&& !RouteWay.isRouteTop(member);
 	}
 
 	private void addContainedRouteCollections(OsmCollectionEntity parent, Set<String> visited,

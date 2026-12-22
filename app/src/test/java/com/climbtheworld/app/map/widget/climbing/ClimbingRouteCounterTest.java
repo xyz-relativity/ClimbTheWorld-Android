@@ -302,6 +302,28 @@ public class ClimbingRouteCounterTest {
 	}
 
 	@Test
+	public void givesTheNodesOfItsRouteWaysAndRelationsNestedOnesIncluded() throws JSONException {
+		OsmCollectionEntity crag = cragWithAMultiPitch();
+		addNode(50, route("name", "Fissure"));
+		addNode(51, new JSONObject());
+		addNode(52, routeTop("name", "Fissure"));
+		addCollection(22, "way", route("name", "Fissure").put("climbing", "route"),
+				new JSONArray()).osmNodes = Arrays.asList(50L, 51L, 52L);
+		OsmCollectionEntity area = addCollection(1, "relation", site("area"),
+				members("relation", 2, "way", 22));
+		area.osmNodes = Arrays.asList(40L, 10L, 11L, 11L, 12L, 41L, 50L, 51L, 52L);
+
+		// The route relation's start, top and the anchor between its pitches, but not the routes
+		// mapped as nodes.
+		assertEquals(new HashSet<>(Arrays.asList(10L, 11L, 12L)),
+				counter.summarize(crag).getRoutePartNodes());
+		// Those of the crags it holds too, and the points along the line of a route way.
+		assertEquals(new HashSet<>(Arrays.asList(10L, 11L, 12L, 50L, 51L, 52L)),
+				counter.summarize(area).getRoutePartNodes());
+		assertTrue(counter.summarize(nodes.get(40L)).getRoutePartNodes().isEmpty());
+	}
+
+	@Test
 	public void pinShowsTheMappedRouteCountOnACopyOfTheCrag() throws JSONException {
 		addNode(10, route());
 		addNode(11, route());
