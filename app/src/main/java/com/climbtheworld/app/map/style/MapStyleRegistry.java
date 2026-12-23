@@ -41,12 +41,17 @@ public final class MapStyleRegistry {
 			LIBERTY_SHADING_BELOW,
 			MapStyleDefinition.Ground.SLOPES,
 			LIBERTY_GROUND_BELOW);
-	// The satellite imagery of EOX under its overlay of OpenStreetMap data, see SatelliteImagery.
-	// Its relief is not shaded: the imagery has the shadows of the ground itself.
-	public static final MapStyleDefinition EOX_SATELLITE = MapStyleDefinition.ofJson(
+	// Liberty with the satellite imagery of EOX as its ground, see SatelliteImagery, in place of
+	// its land cover: under what the other styles draw over their relief, Liberty's rivers,
+	// lakes, roads, buildings, borders and labels. Its relief is not shaded: the imagery has the
+	// shadows of the ground itself.
+	public static final MapStyleDefinition EOX_SATELLITE = new MapStyleDefinition(
 			"eox-satellite",
 			"Satellite",
-			SatelliteImagery.styleJson());
+			LIBERTY_URL,
+			null,
+			MapStyleDefinition.Ground.SATELLITE,
+			LIBERTY_SHADING_BELOW);
 
 	private static final List<MapStyleDefinition> AVAILABLE_STYLES = Collections.unmodifiableList(
 			Arrays.asList(OPEN_FREE_MAP_LIBERTY, OPEN_FREE_MAP_COLOR_RELIEF, OPEN_FREE_MAP_SLOPES,

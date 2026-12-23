@@ -352,16 +352,15 @@ public class Configs {
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
 		mapStyleId(-1, -1, "mapStyleId", "openfreemap-liberty"),
-		// Whether the maps stand on the 3D terrain, with their 3D navigation buttons shown, and
-		// their tilt on it and off it, in degrees: the A.R. minimap's, and every other map's, see
-		// MapLibreMapWidget.Profile. On the terrain, they start tilted all the way (MapLibre's
-		// default maximum); the A.R. minimap keeps the tilt it had before it could be turned off.
+		// Whether the maps stand on the 3D terrain, with their 3D button on: the A.R. minimap, and
+		// every other map, see MapLibreMapWidget.Profile.
 		arMinimap3dTerrain(-1, -1, "arMinimap3dTerrain", false),
-		arMinimap3dTilt(-1, -1, "arMinimapTilt", 60f),
-		arMinimap2dTilt(-1, -1, "arMinimap2dTilt", 0f),
 		map3dTerrain(-1, -1, "map3dTerrain", false),
-		map3dTilt(-1, -1, "map3dTilt", 60f),
-		map2dTilt(-1, -1, "map2dTilt", 0f),
+		// The tilt of the A.R. minimap on the 3D terrain and off it, in degrees, which it opens
+		// at: the only map keeping its tilt, see MapLibreMapWidget.Profile. The others open flat.
+		// On the terrain, it starts tilted all the way (MapLibre's default maximum).
+		arMinimap3dTilt(-1, -1, "arMinimap3dTilt", 60f),
+		arMinimap2dTilt(-1, -1, "arMinimapTilt", 0f),
 
 		// OpenStreetMap's OAuth 2 access token, and the PKCE secrets of a login under way.
 		oauth2Token(-1, -1, "oauth2Token", null),

@@ -68,6 +68,7 @@ import com.climbtheworld.app.map.style.ColorReliefShading;
 import com.climbtheworld.app.map.style.MapStyleDefinition;
 import com.climbtheworld.app.map.style.MapStyleRegistry;
 import com.climbtheworld.app.map.style.ReliefLook;
+import com.climbtheworld.app.map.style.SatelliteImagery;
 import com.climbtheworld.app.map.style.SlopeShading;
 import com.climbtheworld.app.map.style.TerrainShading;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
@@ -120,10 +121,12 @@ import org.maplibre.android.style.layers.HillshadeLayer;
 import org.maplibre.android.style.layers.Layer;
 import org.maplibre.android.style.layers.LineLayer;
 import org.maplibre.android.style.layers.Property;
+import org.maplibre.android.style.layers.RasterLayer;
 import org.maplibre.android.style.layers.SymbolLayer;
 import org.maplibre.android.style.sources.GeoJsonOptions;
 import org.maplibre.android.style.sources.GeoJsonSource;
 import org.maplibre.android.style.sources.RasterDemSource;
+import org.maplibre.android.style.sources.RasterSource;
 import org.maplibre.android.style.sources.TileSet;
 import org.maplibre.android.style.terrain.Terrain;
 import org.maplibre.geojson.Feature;
@@ -154,7 +157,8 @@ import needle.UiRelatedTask;
  */
 public class MapLibreMapWidget {
 	/**
-	 * Washes out a button whose mode is off: GPS centering here, and ARCore's aiming tools button.
+	 * Washes out a button whose mode is off: GPS centering and the 3D terrain here, and ARCore's
+	 * aiming tools button.
 	 */
 	public static final int BUTTON_OFF_TINT = Color.parseColor("#aaffffff");
 	private static final double DEFAULT_ZOOM_LEVEL = 16;
@@ -230,6 +234,8 @@ public class MapLibreMapWidget {
 	// One for each band of slopes, followed by its index in SlopeShading.BANDS.
 	private static final String SLOPE_LAYER_ID = "ctw-slope-layer";
 	private static final String COLOR_RELIEF_LAYER_ID = "ctw-color-relief-layer";
+	private static final String IMAGERY_SOURCE_ID = "ctw-imagery-source";
+	private static final String IMAGERY_LAYER_ID = "ctw-imagery-layer";
 	private static final String CLUSTER_COUNT_PROPERTY = "point_count";
 	private static final float CLUSTER_TEXT_SIZE_SP = 14f;
 	private static final String ICON_PROPERTY = "icon";
@@ -241,8 +247,6 @@ public class MapLibreMapWidget {
 	private static final String EMPTY_FEATURE_COLLECTION =
 			"{\"type\":\"FeatureCollection\",\"features\":[]}";
 	private static final float MANUAL_ROTATION_DEADBAND_DEGREES = 12f;
-	// How far a rotate button turns the map.
-	private static final double BUTTON_ROTATION_DEGREES = 15;
 	// The zoom levels at which more is loaded for the view: the routes are numbered from CRAG_MIN,
 	// see invalidateData. Crossing one needs the database again, see refreshForView.
 	private static final List<Float> RELOAD_ZOOM_LEVELS =
@@ -282,7 +286,8 @@ public class MapLibreMapWidget {
 	private Set<String> renderedHullLabelImages = Collections.emptySet();
 	private final boolean forceGhostPois;
 	private final boolean showTapMarker;
-	// See Profile.terrainKey, tilt3dKey and tilt2dKey.
+	// See Profile.terrainKey, tilt3dKey and tilt2dKey: the tilt keys are null for a map that
+	// keeps no tilt.
 	private final Configs.ConfigKey terrainKey;
 	private final Configs.ConfigKey tilt3dKey;
 	private final Configs.ConfigKey tilt2dKey;
@@ -779,28 +784,16 @@ public class MapLibreMapWidget {
 					view -> animateFromButton(CameraUpdateFactory.zoomOut()));
 		}
 
-		// The 3D button between the zoom buttons turns the 3D terrain on and off, and with it the
-		// 3D navigation above them.
+		// The 3D button between the zoom buttons turns the 3D terrain on and off, and shows which.
 		View terrain3dButton = container.findViewById(R.id.map3dButton);
 		if (terrain3dButton != null) {
 			terrain3dButton.setOnClickListener(view -> setTerrain3d(!terrain3d));
 		}
-		show3dNavigation();
+		update3dButton();
 
 		View tiltButton = container.findViewById(R.id.mapTiltButton);
 		if (tiltButton != null) {
 			tiltButton.setOnClickListener(view -> toggleTiltFromButton());
-		}
-
-		View rotateLeftButton = container.findViewById(R.id.mapRotateLeftButton);
-		if (rotateLeftButton != null) {
-			rotateLeftButton.setOnClickListener(view -> rotateFromButton(BUTTON_ROTATION_DEGREES));
-		}
-
-		View rotateRightButton = container.findViewById(R.id.mapRotateRightButton);
-		if (rotateRightButton != null) {
-			rotateRightButton.setOnClickListener(
-					view -> rotateFromButton(-BUTTON_ROTATION_DEGREES));
 		}
 
 		ImageView compassButton = container.findViewById(R.id.compassButton);
@@ -832,10 +825,7 @@ public class MapLibreMapWidget {
 				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
 		loadedStyleId = style.getId();
 		applyMinZoom(style);
-		Style.Builder builder = style.getStyleJson() != null
-				? new Style.Builder().fromJson(style.getStyleJson())
-				: new Style.Builder().fromUri(style.getStyleUrl());
-		map.setStyle(builder, loadedStyle -> {
+		map.setStyle(style.getStyleUrl(), loadedStyle -> {
 			if (destroyed) {
 				return;
 			}
@@ -861,6 +851,9 @@ public class MapLibreMapWidget {
 					addColorRelief(loadedStyle, style.getGroundBelowLayerId(),
 							style.getShadingBelowLayerId());
 					break;
+				case SATELLITE:
+					addSatelliteImagery(loadedStyle, style.getGroundBelowLayerId());
+					break;
 				default:
 					break;
 			}
@@ -875,7 +868,7 @@ public class MapLibreMapWidget {
 			}
 			initializeOverlayLayers(loadedStyle);
 			applyCamera(session.camera != null ? session.camera
-					: new MapCameraState(observerLocation, DEFAULT_ZOOM_LEVEL, 0, storedTilt()),
+					: new MapCameraState(observerLocation, DEFAULT_ZOOM_LEVEL, 0, openingTilt()),
 					false);
 			applyInitialFit();
 			applyPendingFit();
@@ -968,6 +961,20 @@ public class MapLibreMapWidget {
 	}
 
 	/**
+	 * Draws the satellite imagery as the ground of the base map, see {@link SatelliteImagery}:
+	 * it covers the layers of the base map under it. It goes under the given layer of the base
+	 * map, or else under its first labels.
+	 */
+	private static void addSatelliteImagery(Style style, String belowLayerId) {
+		TileSet imageryTiles = new TileSet("3.0.0", SatelliteImagery.TILE_URL);
+		imageryTiles.setAttribution(SatelliteImagery.ATTRIBUTION);
+		imageryTiles.setMaxZoom(SatelliteImagery.MAX_ZOOM);
+		style.addSource(new RasterSource(IMAGERY_SOURCE_ID, imageryTiles,
+				SatelliteImagery.TILE_SIZE));
+		addLayerBelow(style, new RasterLayer(IMAGERY_LAYER_ID, IMAGERY_SOURCE_ID), belowLayerId);
+	}
+
+	/**
 	 * @return the exaggeration of the layer of a band of slopes, by the zoom of the terrain tiles
 	 * it shades, see {@link SlopeShading.Band#exaggeration}
 	 */
@@ -1038,8 +1045,8 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Stands the map on the 3D terrain, or takes it off, and keeps the choice for the maps of its
-	 * setting (Profile.terrainKey), this one's next time included. The map keeps its tilt where
-	 * it leaves, and takes the one it had where it goes.
+	 * setting (Profile.terrainKey), this one's next time included. The A.R. minimap keeps its tilt
+	 * where it leaves, and takes the one it had where it goes; the other maps keep theirs.
 	 */
 	private void setTerrain3d(boolean on) {
 		saveCamera();
@@ -1049,18 +1056,22 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Stands the map on the 3D terrain, or takes it off, as its setting says, at the tilt kept for
-	 * it there, and shows its 3D navigation only on the terrain. Without a style yet, the style
-	 * puts the terrain and the tilt on as it loads, see loadSelectedStyle.
+	 * it there if it keeps one, and shows it on the 3D button. Without a style yet, the style puts
+	 * the terrain and the tilt on as it loads, see loadSelectedStyle.
 	 */
 	private void applyTerrain3d(boolean on, boolean animate) {
 		terrain3d = on;
-		show3dNavigation();
+		update3dButton();
 		if (map == null || !styleLoaded || map.getStyle() == null) {
 			return;
 		}
 		applyMinZoom(MapStyleRegistry.getStyle(loadedStyleId));
 		map.getStyle().setTerrain(on ? newTerrain3d() : null);
-		CameraUpdate tilt = CameraUpdateFactory.tiltTo(storedTilt());
+		double storedTilt = storedTilt();
+		if (Double.isNaN(storedTilt)) {
+			return;
+		}
+		CameraUpdate tilt = CameraUpdateFactory.tiltTo(storedTilt);
 		if (animate) {
 			animateFromButton(tilt);
 		} else {
@@ -1069,13 +1080,17 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Shows the 3D navigation above the zoom buttons while the map stands on the 3D terrain, and
-	 * hides it otherwise.
+	 * Washes the 3D button out while the map is off the 3D terrain, as the GPS button while the
+	 * map does not follow it, see BUTTON_OFF_TINT.
 	 */
-	private void show3dNavigation() {
-		View navigation3d = container.findViewById(R.id.map3dControls);
-		if (navigation3d != null) {
-			navigation3d.setVisibility(terrain3d ? View.VISIBLE : View.GONE);
+	private void update3dButton() {
+		ImageView button = container.findViewById(R.id.map3dButton);
+		if (button != null) {
+			if (terrain3d) {
+				button.clearColorFilter();
+			} else {
+				button.setColorFilter(BUTTON_OFF_TINT);
+			}
 		}
 	}
 
@@ -1434,7 +1449,7 @@ public class MapLibreMapWidget {
 		setFollowObserver(false);
 		if (map == null) {
 			session.camera = new MapCameraState(location, zoom, 0,
-					session.camera != null ? session.camera.getTilt() : storedTilt());
+					session.camera != null ? session.camera.getTilt() : openingTilt());
 			return;
 		}
 		if (!styleLoaded) {
@@ -1532,7 +1547,7 @@ public class MapLibreMapWidget {
 			session.camera = camera != null
 					? new MapCameraState(camera.getCenter(), zoom, camera.getBearing(),
 					camera.getTilt())
-					: new MapCameraState(observerLocation, zoom, 0, storedTilt());
+					: new MapCameraState(observerLocation, zoom, 0, openingTilt());
 			return;
 		}
 		CameraPosition camera = map.getCameraPosition();
@@ -2905,20 +2920,6 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Turns the map by the given angle, anticlockwise for a positive one. As a rotate gesture
-	 * does, it takes the rotation over from the compass, or from keeping north up.
-	 */
-	private void rotateFromButton(double degrees) {
-		if (map == null) {
-			return;
-		}
-		if (rotationMode != RotationMode.USER) {
-			setRotationMode(RotationMode.USER);
-		}
-		animateFromButton(CameraUpdateFactory.bearingTo(map.getCameraPosition().bearing + degrees));
-	}
-
-	/**
 	 * Tilts a flat map all the way, and flattens a tilted one.
 	 */
 	private void toggleTiltFromButton() {
@@ -2977,7 +2978,7 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * @param tilt the tilt to give the map, NaN to keep its own
+	 * @param tilt the tilt to give the map, in degrees, NaN to keep its own
 	 */
 	private void moveCamera(MapCoordinate target, double zoom, double bearing, double tilt,
 	                        boolean animate) {
@@ -3001,8 +3002,8 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Puts the camera back, at the tilt kept for the map on the terrain or off it, which another
-	 * map of the same setting may have changed since this one's camera was kept.
+	 * Puts the camera back, at the tilt kept for the map on the terrain or off it if it keeps one,
+	 * see Profile.tilt3dKey: the other maps keep the tilt they have, flat as they open.
 	 */
 	private void applyCamera(MapCameraState camera, boolean animate) {
 		moveCamera(camera.getCenter(), camera.getZoom(), camera.getBearing(), storedTilt(),
@@ -3016,21 +3017,32 @@ public class MapLibreMapWidget {
 		CameraPosition camera = map.getCameraPosition();
 		session.camera = new MapCameraState(fromLatLng(camera.target), camera.zoom, camera.bearing,
 				camera.tilt);
-		if (configs.getFloat(tiltKey()) != (float) camera.tilt) {
-			configs.setFloat(tiltKey(), (float) camera.tilt);
+		Configs.ConfigKey tiltKey = tiltKey();
+		if (tiltKey != null && configs.getFloat(tiltKey) != (float) camera.tilt) {
+			configs.setFloat(tiltKey, (float) camera.tilt);
 		}
 	}
 
 	/**
 	 * @return the tilt kept for the map on the 3D terrain or off it, as it is now, across app
-	 * restarts, see {@link Profile#tilt3dKey}
+	 * restarts, NaN for a map keeping none, see {@link Profile#tilt3dKey}
 	 */
 	private double storedTilt() {
-		return configs.getFloat(tiltKey());
+		Configs.ConfigKey tiltKey = tiltKey();
+		return tiltKey != null ? configs.getFloat(tiltKey) : Double.NaN;
 	}
 
 	/**
-	 * @return the setting keeping the map's tilt on the 3D terrain or off it, as it is now
+	 * @return the tilt the map opens at: the one kept for it, see storedTilt, or flat
+	 */
+	private double openingTilt() {
+		double tilt = storedTilt();
+		return Double.isNaN(tilt) ? 0 : tilt;
+	}
+
+	/**
+	 * @return the setting keeping the map's tilt on the 3D terrain or off it, as it is now, null
+	 * for a map keeping none
 	 */
 	private Configs.ConfigKey tiltKey() {
 		return terrain3d ? tilt3dKey : tilt2dKey;
@@ -3136,8 +3148,9 @@ public class MapLibreMapWidget {
 	/**
 	 * Which map a widget is. Each profile remembers its camera, GPS following and rotation for the
 	 * running session, starting from its own defaults when the app starts. Whether the map stands
-	 * on the 3D terrain, and its tilt on it and off it, are kept across app restarts, by the A.R.
-	 * minimap for itself and by the other maps for all of them.
+	 * on the 3D terrain is kept across app restarts, by the A.R. minimap for itself and by the
+	 * other maps for all of them. The A.R. minimap also keeps its tilt, on the terrain and off it;
+	 * the other maps open flat.
 	 */
 	public enum Profile {
 		/**
@@ -3148,18 +3161,17 @@ public class MapLibreMapWidget {
 		AR_MINIMAP(true, RotationMode.AUTO, Configs.ConfigKey.arMinimap3dTerrain,
 				Configs.ConfigKey.arMinimap3dTilt, Configs.ConfigKey.arMinimap2dTilt),
 		/** The node editor: stays on the node being edited instead of following the GPS. */
-		NODE_EDITOR(false, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain,
-				Configs.ConfigKey.map3dTilt, Configs.ConfigKey.map2dTilt),
+		NODE_EDITOR(false, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain, null, null),
 		/** Every other map. */
-		DEFAULT(true, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain,
-				Configs.ConfigKey.map3dTilt, Configs.ConfigKey.map2dTilt);
+		DEFAULT(true, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain, null, null);
 
 		private final boolean followObserver;
 		private final RotationMode rotationMode;
 		// The setting saying whether the map stands on the 3D terrain, see setTerrain3d.
 		private final Configs.ConfigKey terrainKey;
 		// The settings keeping the map's tilt on the 3D terrain and off it, which it opens at and
-		// goes back to as the terrain is turned on and off, see saveCamera.
+		// goes back to as the terrain is turned on and off, see saveCamera; null for a map that
+		// opens flat and keeps its tilt as the terrain is turned on and off.
 		private final Configs.ConfigKey tilt3dKey;
 		private final Configs.ConfigKey tilt2dKey;
 

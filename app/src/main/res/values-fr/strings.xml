@@ -24,8 +24,8 @@
     <string name="relative_humidity">Humidité rel.</string>
     <string name="dew_point">Point de rosée</string>
     <string name="absolute_humidity">Humidité abs.</string>
-    <string name="compass_needs_calibration">La boussole doit être calibrée. Faites quelques mouvements en forme de 8 avec le téléphone, en le tournant dans tous les sens.</string>
-    <string name="compass_disturbed">Quelque chose à proximité dévie le champ magnétique, la boussole peut donc indiquer une mauvaise direction. Éloignez-vous du métal, des voitures, des appareils électroniques et des aimants.</string>
+    <string name="compass_needs_calibration">La boussole doit être calibrée : touchez son badge ∞.</string>
+    <string name="compass_disturbed">Interférences magnétiques : éloignez-vous du métal.</string>
     <string name="compass_calibration_title">Calibrer la boussole</string>
     <string name="compass_calibration_message">Tenez le téléphone et dessinez quelques fois le signe infini (∞) dans l’air, en l’inclinant et en le tournant dans tous les sens. Cette fenêtre se fermera une fois la boussole calibrée.</string>
     <string name="compass_calibrated">La boussole est calibrée.</string>
@@ -42,9 +42,7 @@
     <string name="hint_layer">Afficher ou masquer les calques de la carte.</string>
     <string name="hint_zoom_in">Zoom avant.</string>
     <string name="hint_zoom_out">Zoom arrière.</string>
-    <string name="hint_3d_navigation">Activer ou désactiver le terrain 3D et ses boutons de navigation.</string>
-    <string name="hint_rotate_left">Tourner la carte vers la gauche.</string>
-    <string name="hint_rotate_right">Tourner la carte vers la droite.</string>
+    <string name="hint_3d_navigation">Activer ou désactiver le terrain 3D.</string>
     <string name="hint_tilt">Incliner la carte au maximum, ou la remettre à plat.</string>
     <string name="zoom_in">Zoom avant</string>
 

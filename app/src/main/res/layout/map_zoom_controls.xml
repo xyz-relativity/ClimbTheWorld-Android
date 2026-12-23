@@ -1,6 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?><!-- Shared by every map container; positioned against a RelativeLayout parent. The zoom
-     buttons with the 3D button between them, which turns the 3D terrain on and off, and with it
-     the 3D navigation above: rotate left, the tilt toggle and rotate right. -->
+<?xml version="1.0" encoding="utf-8"?><!-- Shared by every map container; positioned against a RelativeLayout parent. Between the zoom
+     buttons: the tilt toggle, and the 3D button, which turns the 3D terrain on and off. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mapZoomControls"
@@ -9,101 +8,58 @@
     android:layout_alignParentBottom="true"
     android:layout_centerHorizontal="true"
     android:layout_marginBottom="4dp"
-    android:gravity="center_horizontal"
-    android:orientation="vertical">
+    android:orientation="horizontal">
 
-    <LinearLayout
-        android:id="@+id/map3dControls"
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/mapZoomOutButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:visibility="gone">
+        android:layout_margin="5dip"
+        android:background="?android:selectableItemBackground"
+        android:contentDescription="@string/hint_zoom_out"
+        android:cropToPadding="true"
+        android:scaleType="fitXY"
+        app:fabCustomSize="38dp"
+        app:maxImageSize="12dp"
+        app:srcCompat="@drawable/ic_zoom_out" />
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/mapRotateLeftButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_rotate_left"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="16dp"
-            app:srcCompat="@drawable/ic_rotate_left" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/mapTiltButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_tilt"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="16dp"
-            app:srcCompat="@drawable/ic_tilt" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/mapRotateRightButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_rotate_right"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="16dp"
-            app:srcCompat="@drawable/ic_rotate_right" />
-
-    </LinearLayout>
-
-    <LinearLayout
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/mapTiltButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:layout_margin="5dip"
+        android:background="?android:selectableItemBackground"
+        android:contentDescription="@string/hint_tilt"
+        android:cropToPadding="true"
+        android:scaleType="fitXY"
+        app:fabCustomSize="38dp"
+        app:maxImageSize="16dp"
+        app:srcCompat="@drawable/ic_tilt" />
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/mapZoomOutButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_zoom_out"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="12dp"
-            app:srcCompat="@drawable/ic_zoom_out" />
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/map3dButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="5dip"
+        android:background="?android:selectableItemBackground"
+        android:contentDescription="@string/hint_3d_navigation"
+        android:cropToPadding="true"
+        android:scaleType="fitXY"
+        app:fabCustomSize="38dp"
+        app:maxImageSize="16dp"
+        app:srcCompat="@drawable/ic_3d_navigation" />
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/map3dButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_3d_navigation"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="16dp"
-            app:srcCompat="@drawable/ic_3d_navigation" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/mapZoomInButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_margin="5dip"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/hint_zoom_in"
-            android:cropToPadding="true"
-            android:scaleType="fitXY"
-            app:fabCustomSize="38dp"
-            app:maxImageSize="12dp"
-            app:srcCompat="@drawable/ic_zoom_in" />
-
-    </LinearLayout>
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/mapZoomInButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="5dip"
+        android:background="?android:selectableItemBackground"
+        android:contentDescription="@string/hint_zoom_in"
+        android:cropToPadding="true"
+        android:scaleType="fitXY"
+        app:fabCustomSize="38dp"
+        app:maxImageSize="12dp"
+        app:srcCompat="@drawable/ic_zoom_in" />
 
 </LinearLayout>
