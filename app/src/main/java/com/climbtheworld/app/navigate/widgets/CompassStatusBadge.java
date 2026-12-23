@@ -7,10 +7,10 @@ import android.content.ContextWrapper;
 import android.content.pm.ActivityInfo;
 import android.view.View;
 import android.widget.ImageView;
+import android.widget.Toast;
 
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
-import com.google.android.material.snackbar.Snackbar;
 
 import java.util.EnumSet;
 import java.util.Set;
@@ -29,6 +29,7 @@ public class CompassStatusBadge {
 	private final ImageView badge;
 	private OrientationManager.CompassStatus status = OrientationManager.CompassStatus.OK;
 	private AlertDialog calibrationDialog;
+	private Toast toast;
 
 	/**
 	 * @param badge the view showing the badge, hidden until the compass cannot be trusted
@@ -114,9 +115,14 @@ public class CompassStatusBadge {
 	}
 
 	private void show(int message) {
-		Snackbar snackbar = Snackbar.make(badge, message, Snackbar.LENGTH_LONG);
-		snackbar.setTextMaxLines(5);
-		snackbar.show();
+		// A toast, as every other short message of the app. Android cuts a toast after two lines,
+		// so these texts are kept that short. A newer one replaces the one still showing rather
+		// than waiting for it to go.
+		if (toast != null) {
+			toast.cancel();
+		}
+		toast = Toast.makeText(badge.getContext(), message, Toast.LENGTH_LONG);
+		toast.show();
 	}
 
 	/**
