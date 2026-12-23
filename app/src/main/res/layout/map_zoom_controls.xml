@@ -23,6 +23,19 @@
         app:srcCompat="@drawable/ic_zoom_out" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/mapTiltButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="5dip"
+        android:background="?android:selectableItemBackground"
+        android:contentDescription="@string/hint_tilt"
+        android:cropToPadding="true"
+        android:scaleType="fitXY"
+        app:fabCustomSize="38dp"
+        app:maxImageSize="16dp"
+        app:srcCompat="@drawable/ic_tilt" />
+
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/mapZoomInButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

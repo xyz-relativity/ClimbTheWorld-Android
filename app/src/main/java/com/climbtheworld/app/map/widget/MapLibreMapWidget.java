@@ -261,6 +261,8 @@ public class MapLibreMapWidget {
 	private final View container;
 	private final Configs configs;
 	private final SessionState session;
+	// See Profile.tiltKey.
+	private final Configs.ConfigKey tiltKey;
 	private final MapView mapView;
 	private final View loadingIndicator;
 	private final ClimbingGeometryBuilder climbingGeometryBuilder = new ClimbingGeometryBuilder();
@@ -431,6 +433,7 @@ public class MapLibreMapWidget {
 		this.forceGhostPois = forceGhostPois;
 		this.showTapMarker = showTapMarker;
 		this.creditTerrain = profile.creditTerrain;
+		this.tiltKey = profile.tiltKey;
 		this.mapView = container.findViewById(R.id.openMapView);
 		this.loadingIndicator = container.findViewById(R.id.mapLoadingIndicator);
 		this.observerLocation = new MapCoordinate(Globals.virtualCamera.decimalLatitude,
@@ -760,6 +763,11 @@ public class MapLibreMapWidget {
 		if (zoomOutButton != null) {
 			zoomOutButton.setOnClickListener(
 					view -> animateFromButton(CameraUpdateFactory.zoomOut()));
+		}
+
+		View tiltButton = container.findViewById(R.id.mapTiltButton);
+		if (tiltButton != null) {
+			tiltButton.setOnClickListener(view -> toggleTiltFromButton());
 		}
 
 		ImageView compassButton = container.findViewById(R.id.compassButton);
@@ -2815,6 +2823,17 @@ public class MapLibreMapWidget {
 		map.animateCamera(update, buttonAnimation);
 	}
 
+	/**
+	 * Tilts a flat map all the way, and flattens a tilted one.
+	 */
+	private void toggleTiltFromButton() {
+		if (map == null) {
+			return;
+		}
+		double tilt = map.getCameraPosition().tilt > 0 ? 0 : map.getMaxPitch();
+		animateFromButton(CameraUpdateFactory.tiltTo(tilt));
+	}
+
 	private void centerOnObserver() {
 		if (map == null) {
 			// Without a camera yet, the default one already starts on the observer.
@@ -2859,24 +2878,38 @@ public class MapLibreMapWidget {
 	}
 
 	private void moveCamera(MapCoordinate target, double zoom, double bearing, boolean animate) {
+		moveCamera(target, zoom, bearing, Double.NaN, animate);
+	}
+
+	/**
+	 * @param tilt the tilt to give the map, in degrees, NaN to keep its own
+	 */
+	private void moveCamera(MapCoordinate target, double zoom, double bearing, double tilt,
+	                        boolean animate) {
 		if (map == null) {
 			return;
 		}
 
-		CameraPosition camera = new CameraPosition.Builder()
+		CameraPosition.Builder camera = new CameraPosition.Builder()
 				.target(toLatLng(target))
 				.zoom(zoom)
-				.bearing(bearing)
-				.build();
+				.bearing(bearing);
+		if (!Double.isNaN(tilt)) {
+			camera.tilt(tilt);
+		}
 		if (animate) {
-			map.animateCamera(CameraUpdateFactory.newCameraPosition(camera));
+			map.animateCamera(CameraUpdateFactory.newCameraPosition(camera.build()));
 		} else {
-			map.moveCamera(CameraUpdateFactory.newCameraPosition(camera));
+			map.moveCamera(CameraUpdateFactory.newCameraPosition(camera.build()));
 		}
 	}
 
+	/**
+	 * Puts the camera back, at the tilt kept for the map if it keeps one, see Profile.tiltKey.
+	 */
 	private void applyCamera(MapCameraState camera, boolean animate) {
-		moveCamera(camera.getCenter(), camera.getZoom(), camera.getBearing(), animate);
+		moveCamera(camera.getCenter(), camera.getZoom(), camera.getBearing(), storedTilt(),
+				animate);
 	}
 
 	private void saveCamera() {
@@ -2885,6 +2918,17 @@ public class MapLibreMapWidget {
 		}
 		CameraPosition camera = map.getCameraPosition();
 		session.camera = new MapCameraState(fromLatLng(camera.target), camera.zoom, camera.bearing);
+		if (tiltKey != null && configs.getFloat(tiltKey) != (float) camera.tilt) {
+			configs.setFloat(tiltKey, (float) camera.tilt);
+		}
+	}
+
+	/**
+	 * @return the tilt kept for the map across app restarts, in degrees, NaN for a map keeping
+	 * none, see Profile.tiltKey
+	 */
+	private double storedTilt() {
+		return tiltKey != null ? configs.getFloat(tiltKey) : Double.NaN;
 	}
 
 	private void updateLocationButton() {
@@ -2980,27 +3024,33 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Which map a widget is. Each profile remembers its camera, GPS following and rotation for the
-	 * running session, starting from its own defaults when the app starts.
+	 * running session, starting from its own defaults when the app starts. The AR minimap also
+	 * keeps its tilt, across app restarts; the other maps open flat.
 	 */
 	public enum Profile {
 		/**
 		 * The AR minimap: fits the AR range, follows the GPS, turns with the compass and credits
 		 * the terrain the AR view places POIs on.
 		 */
-		AR_MINIMAP(true, RotationMode.AUTO, true),
+		AR_MINIMAP(true, RotationMode.AUTO, true, Configs.ConfigKey.arMinimapTilt),
 		/** The node editor: stays on the node being edited instead of following the GPS. */
-		NODE_EDITOR(false, RotationMode.STATIC, false),
+		NODE_EDITOR(false, RotationMode.STATIC, false, null),
 		/** Every other map. */
-		DEFAULT(true, RotationMode.STATIC, false);
+		DEFAULT(true, RotationMode.STATIC, false, null);
 
 		private final boolean followObserver;
 		private final RotationMode rotationMode;
 		private final boolean creditTerrain;
+		// The setting keeping the map's tilt, which it opens at and saves as it is tilted, null
+		// for a map that opens flat.
+		private final Configs.ConfigKey tiltKey;
 
-		Profile(boolean followObserver, RotationMode rotationMode, boolean creditTerrain) {
+		Profile(boolean followObserver, RotationMode rotationMode, boolean creditTerrain,
+		        Configs.ConfigKey tiltKey) {
 			this.followObserver = followObserver;
 			this.rotationMode = rotationMode;
 			this.creditTerrain = creditTerrain;
+			this.tiltKey = tiltKey;
 		}
 	}
 

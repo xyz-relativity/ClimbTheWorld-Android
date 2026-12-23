@@ -352,6 +352,9 @@ public class Configs {
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
 		mapStyleId(-1, -1, "mapStyleId", "openfreemap-liberty"),
+		// The tilt of the A.R. minimap, in degrees, which it opens at: the only map keeping its
+		// tilt, see MapLibreMapWidget.Profile. The others open flat.
+		arMinimapTilt(-1, -1, "arMinimapTilt", 0f),
 
 		// OpenStreetMap's OAuth 2 access token, and the PKCE secrets of a login under way.
 		oauth2Token(-1, -1, "oauth2Token", null),
