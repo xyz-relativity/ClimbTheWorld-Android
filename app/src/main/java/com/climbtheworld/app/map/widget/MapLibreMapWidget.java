@@ -68,6 +68,7 @@ import com.climbtheworld.app.map.style.ColorReliefShading;
 import com.climbtheworld.app.map.style.MapStyleDefinition;
 import com.climbtheworld.app.map.style.MapStyleRegistry;
 import com.climbtheworld.app.map.style.ReliefLook;
+import com.climbtheworld.app.map.style.SatelliteImagery;
 import com.climbtheworld.app.map.style.SlopeShading;
 import com.climbtheworld.app.map.style.TerrainShading;
 import com.climbtheworld.app.map.widget.climbing.ClimbingGeometryBuilder;
@@ -120,10 +121,12 @@ import org.maplibre.android.style.layers.HillshadeLayer;
 import org.maplibre.android.style.layers.Layer;
 import org.maplibre.android.style.layers.LineLayer;
 import org.maplibre.android.style.layers.Property;
+import org.maplibre.android.style.layers.RasterLayer;
 import org.maplibre.android.style.layers.SymbolLayer;
 import org.maplibre.android.style.sources.GeoJsonOptions;
 import org.maplibre.android.style.sources.GeoJsonSource;
 import org.maplibre.android.style.sources.RasterDemSource;
+import org.maplibre.android.style.sources.RasterSource;
 import org.maplibre.android.style.sources.TileSet;
 import org.maplibre.geojson.Feature;
 import org.maplibre.geojson.Point;
@@ -229,6 +232,8 @@ public class MapLibreMapWidget {
 	// One for each band of slopes, followed by its index in SlopeShading.BANDS.
 	private static final String SLOPE_LAYER_ID = "ctw-slope-layer";
 	private static final String COLOR_RELIEF_LAYER_ID = "ctw-color-relief-layer";
+	private static final String IMAGERY_SOURCE_ID = "ctw-imagery-source";
+	private static final String IMAGERY_LAYER_ID = "ctw-imagery-layer";
 	private static final String CLUSTER_COUNT_PROPERTY = "point_count";
 	private static final float CLUSTER_TEXT_SIZE_SP = 14f;
 	private static final String ICON_PROPERTY = "icon";
@@ -787,10 +792,7 @@ public class MapLibreMapWidget {
 		loadedStyleId = style.getId();
 		map.setMinZoomPreference(style.hasTerrainShading() ? TerrainShading.MAP_MIN_ZOOM
 				: MapLibreConstants.MINIMUM_ZOOM);
-		Style.Builder builder = style.getStyleJson() != null
-				? new Style.Builder().fromJson(style.getStyleJson())
-				: new Style.Builder().fromUri(style.getStyleUrl());
-		map.setStyle(builder, loadedStyle -> {
+		map.setStyle(style.getStyleUrl(), loadedStyle -> {
 			if (destroyed) {
 				return;
 			}
@@ -815,6 +817,9 @@ public class MapLibreMapWidget {
 				case COLOR_RELIEF:
 					addColorRelief(loadedStyle, style.getGroundBelowLayerId(),
 							style.getShadingBelowLayerId());
+					break;
+				case SATELLITE:
+					addSatelliteImagery(loadedStyle, style.getGroundBelowLayerId());
 					break;
 				default:
 					break;
@@ -914,6 +919,20 @@ public class MapLibreMapWidget {
 						Expression.interpolate(Expression.linear(), elevation, stops)));
 		addLayerBelow(style, ground, belowLayerIds);
 		addLayerBelow(style, colorRelief, belowLayerIds);
+	}
+
+	/**
+	 * Draws the satellite imagery as the ground of the base map, see {@link SatelliteImagery}:
+	 * it covers the layers of the base map under it. It goes under the given layer of the base
+	 * map, or else under its first labels.
+	 */
+	private static void addSatelliteImagery(Style style, String belowLayerId) {
+		TileSet imageryTiles = new TileSet("3.0.0", SatelliteImagery.TILE_URL);
+		imageryTiles.setAttribution(SatelliteImagery.ATTRIBUTION);
+		imageryTiles.setMaxZoom(SatelliteImagery.MAX_ZOOM);
+		style.addSource(new RasterSource(IMAGERY_SOURCE_ID, imageryTiles,
+				SatelliteImagery.TILE_SIZE));
+		addLayerBelow(style, new RasterLayer(IMAGERY_LAYER_ID, IMAGERY_SOURCE_ID), belowLayerId);
 	}
 
 	/**
