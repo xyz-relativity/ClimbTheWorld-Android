@@ -81,16 +81,24 @@ Point the camera at the rock to see the crags and routes from OpenStreetMap wher
 
 ### Map
 
-Browse the crags and routes mapped in OpenStreetMap, from the whole world down to a single wall.
+Browse the crags and routes mapped in OpenStreetMap, from the whole world down to a single wall, on a street, relief, slope or satellite map.
 
-| <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/06-map-world.png" width="120" alt="Map of North America with the counts of climbing places"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/07-map-crags-areas.png" width="120" alt="Map of a region with its climbing areas, crags and gyms"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/08-map-crag-outlines.png" width="120" alt="Map of a climbing area with the outlines of its crags"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/09-map-routes.png" width="120" alt="Map of a crag with its routes"> |
-|:---:|:---:|:---:|:---:|
-| Around the world | Areas and crags | Crag outlines | Routes |
+| <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/06-map-world.png" width="120" alt="Colour relief map of western North America with the counts of climbing places"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/07-map-satellite.png" width="120" alt="Satellite map of North America with the counts of climbing places"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/08-map-crags-areas.png" width="120" alt="Map of a region with its climbing areas, crags and gyms"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/09-map-crag-outlines.png" width="120" alt="Map of a climbing area with the outlines of its crags"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/10-map-routes.png" width="120" alt="Map of a crag with its routes, their lines and tops"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/11-map-tilted.png" width="120" alt="Tilted map of a city with its climbing gyms"> |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| Around the world | Satellite | Areas and crags | Crag outlines | Routes | Tilted |
 
 ### Crags and routes
 
 See what a crag or an area holds, and find the climbs you want.
 
-| <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/10-area-crags.png" width="120" alt="An area with the grades of its crags"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/11-crag-routes.png" width="120" alt="A crag with its routes, their length and bolts"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/12-climbing-info.png" width="120" alt="The grades of an area by climbing style"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/13-search.png" width="120" alt="Search results"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/14-filter.png" width="120" alt="The display filters"> |
+| <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/12-area-crags.png" width="120" alt="An area with the grades of its crags"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/13-crag-routes.png" width="120" alt="A crag with its routes, their length and bolts"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/14-climbing-info.png" width="120" alt="The grades of an area by climbing style"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/15-search.png" width="120" alt="Search results"> | <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/16-filter.png" width="120" alt="The display filters"> |
 |:---:|:---:|:---:|:---:|:---:|
 | An area's crags | A crag's routes | Grades by style | Search | Filters |
+
+### Log book and bookmarks
+
+Keep track of the routes you climbed, and bookmark the crags and routes you want to climb.
+
+| <img src="app/src/main/play/listings/en-US/graphics/phone-screenshots/17-bookmarks.png" width="120" alt="The bookmarked areas, crags and routes, by country, area and crag"> |
+|:---:|
+| Bookmarks |

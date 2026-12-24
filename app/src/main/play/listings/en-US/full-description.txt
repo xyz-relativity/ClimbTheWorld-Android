@@ -2,7 +2,7 @@ Climb The World shows the rock climbing crags and routes mapped in OpenStreetMap
 
 <ul>
 <li><b>Augmented reality:</b> point the camera at the rock to see the crags and routes where they are.</li>
-<li><b>Map:</b> browse the crags and routes from the whole world down to a single wall, with each route's grade, length and bolts.</li>
+<li><b>Map:</b> browse the crags and routes from the whole world down to a single wall, with each route's grade, length and bolts, on a street, relief, slope or satellite map.</li>
 <li><b>Crags and routes:</b> see what a crag or an area holds and its grades by climbing style, and find the climbs you want with the search and the display filters.</li>
 <li><b>Offline:</b> download the climbing data of the countries you want, and use the app without a connection.</li>
 <li><b>Editing:</b> add and fix crags and routes, and upload your changes to OpenStreetMap with your account.</li>
