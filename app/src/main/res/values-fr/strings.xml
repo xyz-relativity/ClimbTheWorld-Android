@@ -43,6 +43,8 @@
     <string name="hint_zoom_in">Zoom avant.</string>
     <string name="hint_zoom_out">Zoom arrière.</string>
     <string name="hint_tilt">Incliner la carte au maximum, ou la remettre à plat.</string>
+    <string name="hint_slope_overlay">Afficher ou masquer les pentes et le contour des falaises.</string>
+    <string name="no_detailed_terrain">Pas de relief détaillé ici.</string>
     <string name="zoom_in">Zoom avant</string>
 
     <!-- Edit View -->

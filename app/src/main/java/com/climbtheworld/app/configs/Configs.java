@@ -351,10 +351,18 @@ public class Configs {
 				"mapCacheSizeMb", MapCacheSize.DEFAULT_MB, MapCacheSize.MIN_MB, MapCacheSize.MAX_MB),
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
+		// The style of every map but the editors', which have their own, see
+		// MapLibreMapWidget.Profile.
 		mapStyleId(-1, -1, "mapStyleId", "openfreemap-liberty"),
+		// The style of the node and relation editors' maps. Null until the user picks one there:
+		// they show the style of the other maps until then.
+		editorMapStyleId(-1, -1, "editorMapStyleId", null),
 		// The tilt of the A.R. minimap, in degrees, which it opens at: the only map keeping its
 		// tilt, see MapLibreMapWidget.Profile. The others open flat.
 		arMinimapTilt(-1, -1, "arMinimapTilt", 0f),
+		// Whether the editors' maps colour the ground by its slope and outline its cliffs, see
+		// SlopeOverlay.
+		showSlopeOverlay(-1, -1, "showSlopeOverlay", false),
 
 		// OpenStreetMap's OAuth 2 access token, and the PKCE secrets of a login under way.
 		oauth2Token(-1, -1, "oauth2Token", null),

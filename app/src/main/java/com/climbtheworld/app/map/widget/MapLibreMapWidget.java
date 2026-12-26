@@ -226,7 +226,7 @@ public class MapLibreMapWidget {
 	private static final String CLUSTER_IMAGE_ID = "ctw-cluster-image";
 	// With the filter badge, while the clusters count only the POIs matching the display filters.
 	private static final String CLUSTER_FILTERED_IMAGE_ID = "ctw-cluster-filtered-image";
-	private static final String TERRAIN_SOURCE_ID = "ctw-terrain-source";
+	static final String TERRAIN_SOURCE_ID = "ctw-terrain-source";
 	private static final String SHADING_LAYER_ID = "ctw-shading-layer";
 	// Under the slope colours or the colour relief, see MapStyleDefinition.Ground.
 	private static final String GROUND_LAYER_ID = "ctw-ground-layer";
@@ -262,6 +262,8 @@ public class MapLibreMapWidget {
 	private final View container;
 	private final Configs configs;
 	private final SessionState session;
+	// See Profile.styleKey.
+	private final Configs.ConfigKey styleKey;
 	// See Profile.tiltKey.
 	private final Configs.ConfigKey tiltKey;
 	private final MapView mapView;
@@ -288,6 +290,9 @@ public class MapLibreMapWidget {
 	private final boolean forceGhostPois;
 	private final boolean showTapMarker;
 	private final boolean creditTerrain;
+	// Colours the ground by its slope and outlines its cliffs, null for a map that never does, see
+	// Profile.slopeOverlay.
+	private final SlopeOverlay slopeOverlay;
 	private List<ClimbingGeometryBuilder.GeometrySpec> pendingClimbingGeometry =
 			Collections.emptyList();
 	private String pendingHullGeoJson = EMPTY_FEATURE_COLLECTION;
@@ -434,6 +439,8 @@ public class MapLibreMapWidget {
 		this.forceGhostPois = forceGhostPois;
 		this.showTapMarker = showTapMarker;
 		this.creditTerrain = profile.creditTerrain;
+		this.slopeOverlay = profile.slopeOverlay ? new SlopeOverlay(parent) : null;
+		this.styleKey = profile.styleKey;
 		this.tiltKey = profile.tiltKey;
 		this.mapView = container.findViewById(R.id.openMapView);
 		this.loadingIndicator = container.findViewById(R.id.mapLoadingIndicator);
@@ -771,6 +778,11 @@ public class MapLibreMapWidget {
 			tiltButton.setOnClickListener(view -> toggleTiltFromButton());
 		}
 
+		View slopeOverlayButton = container.findViewById(R.id.mapSlopeOverlayButton);
+		if (slopeOverlayButton != null) {
+			slopeOverlayButton.setOnClickListener(view -> toggleSlopeOverlayFromButton());
+		}
+
 		ImageView compassButton = container.findViewById(R.id.compassButton);
 		if (compassButton != null) {
 			compassButton.setOnClickListener(view -> {
@@ -789,15 +801,18 @@ public class MapLibreMapWidget {
 
 		updateLocationButton();
 		updateCompassButton();
+		applySlopeOverlaySetting();
 	}
 
 	private void loadSelectedStyle() {
 		if (map == null) {
 			return;
 		}
+		if (slopeOverlay != null) {
+			slopeOverlay.onStyleGone();
+		}
 
-		MapStyleDefinition style =
-				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
+		MapStyleDefinition style = getSelectedStyle();
 		loadedStyleId = style.getId();
 		map.setMinZoomPreference(style.hasTerrainShading() ? TerrainShading.MAP_MIN_ZOOM
 				: MapLibreConstants.MINIMUM_ZOOM);
@@ -838,6 +853,9 @@ public class MapLibreMapWidget {
 						style.getGround().getRelief());
 			}
 			initializeOverlayLayers(loadedStyle);
+			if (slopeOverlay != null) {
+				slopeOverlay.onStyleLoaded(loadedStyle, style, HULL_FILL_LAYER_ID);
+			}
 			applyCamera(session.camera != null ? session.camera
 					: new MapCameraState(observerLocation, DEFAULT_ZOOM_LEVEL), false);
 			applyInitialFit();
@@ -845,6 +863,7 @@ public class MapLibreMapWidget {
 			applyRotationMode();
 			renderMarkers();
 			invalidateData();
+			updateSlopeOverlay();
 		});
 	}
 
@@ -964,7 +983,7 @@ public class MapLibreMapWidget {
 	 * Adds a layer under the first of the given layers the style has, or else under its first
 	 * labels, or else over all of it.
 	 */
-	private static void addLayerBelow(Style style, Layer layer, String... belowLayerIds) {
+	static void addLayerBelow(Style style, Layer layer, String... belowLayerIds) {
 		String below = null;
 		for (String id : belowLayerIds) {
 			if (id != null && style.getLayer(id) != null) {
@@ -989,9 +1008,9 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Adds the terrain tiles as a source, once: the relief shading and the attribution of the
-	 * terrain the A.R. view places POIs on share it.
+	 * terrain the A.R. view places POIs on, or that the slope overlay is made from, share it.
 	 */
-	private static void addTerrainSource(Style style) {
+	static void addTerrainSource(Style style) {
 		if (style.getSource(TERRAIN_SOURCE_ID) != null) {
 			return;
 		}
@@ -1195,15 +1214,28 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Shows the style selected now, when another map changed it since this one loaded its own.
+	 * @return the style selected for this map, see Profile.styleKey: that of the other maps for an
+	 * editor's until the user picks one in an editor
 	 */
-	public void reloadStyleIfChanged() {
+	private MapStyleDefinition getSelectedStyle() {
+		String styleId = configs.getString(styleKey);
+		return MapStyleRegistry.getStyle(
+				styleId != null ? styleId : configs.getString(Configs.ConfigKey.mapStyleId));
+	}
+
+	/**
+	 * Shows the style selected now, when another map with the same setting, see Profile.styleKey,
+	 * changed it while over this one.
+	 */
+	private void reloadStyleIfChanged() {
 		// Without a map yet, it loads the selected style once it has one.
 		if (map == null || loadedStyleId == null) {
 			return;
 		}
-		if (!loadedStyleId.equals(MapStyleRegistry.getStyle(
-				configs.getString(Configs.ConfigKey.mapStyleId)).getId())) {
+		if (!loadedStyleId.equals(getSelectedStyle().getId())) {
+			// Once loaded, the style puts the camera back to the one kept for the profile, which
+			// may be that of the other map by now.
+			saveCamera();
 			styleLoaded = false;
 			loadSelectedStyle();
 		}
@@ -1211,10 +1243,11 @@ public class MapLibreMapWidget {
 
 	private void selectNextStyle() {
 		List<MapStyleDefinition> styles = MapStyleRegistry.getAvailableStyles();
-		MapStyleDefinition selected =
-				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
-		int nextIndex = (styles.indexOf(selected) + 1) % styles.size();
-		configs.setString(Configs.ConfigKey.mapStyleId, styles.get(nextIndex).getId());
+		int nextIndex = (styles.indexOf(getSelectedStyle()) + 1) % styles.size();
+		configs.setString(styleKey, styles.get(nextIndex).getId());
+		// As in reloadStyleIfChanged: the camera kept for the profile may be that of another map
+		// by now, as after an editor opened over this one was closed.
+		saveCamera();
 		styleLoaded = false;
 		loadSelectedStyle();
 	}
@@ -1913,6 +1946,7 @@ public class MapLibreMapWidget {
 		if (!styleLoaded || map == null) {
 			return;
 		}
+		updateSlopeOverlay();
 		MapBounds visible = getVisibleBounds();
 		double zoom = map.getCameraPosition().zoom;
 		boolean covered = loadedBounds != null
@@ -1944,6 +1978,13 @@ public class MapLibreMapWidget {
 	 */
 	static boolean isZoomedInPastLoad(double loadedZoom, double zoom) {
 		return zoom - loadedZoom >= RELOAD_ZOOM_IN_LEVELS;
+	}
+
+	/** Has the slope overlay cover what the map shows now. */
+	private void updateSlopeOverlay() {
+		if (slopeOverlay != null) {
+			slopeOverlay.onViewChanged(getVisibleBounds(), map.getCameraPosition().zoom);
+		}
 	}
 
 	/** The part of the map on screen, or null before the map is ready. */
@@ -2839,6 +2880,35 @@ public class MapLibreMapWidget {
 		animateFromButton(CameraUpdateFactory.tiltTo(tilt));
 	}
 
+	private void toggleSlopeOverlayFromButton() {
+		boolean shown = !configs.getBoolean(Configs.ConfigKey.showSlopeOverlay);
+		configs.setBoolean(Configs.ConfigKey.showSlopeOverlay, shown);
+		if (slopeOverlay != null && shown) {
+			slopeOverlay.tellIfCoarse();
+		}
+		applySlopeOverlaySetting();
+	}
+
+	/**
+	 * Shows the slope overlay, or not, as the setting says, and so does its button. The editors
+	 * share the setting, and one may open over another.
+	 */
+	private void applySlopeOverlaySetting() {
+		if (slopeOverlay == null) {
+			return;
+		}
+		boolean shown = configs.getBoolean(Configs.ConfigKey.showSlopeOverlay);
+		slopeOverlay.setShown(shown);
+		ImageView button = container.findViewById(R.id.mapSlopeOverlayButton);
+		if (button != null) {
+			if (shown) {
+				button.clearColorFilter();
+			} else {
+				button.setColorFilter(BUTTON_OFF_TINT);
+			}
+		}
+	}
+
 	private void centerOnObserver() {
 		if (map == null) {
 			// Without a camera yet, the default one already starts on the observer.
@@ -2977,6 +3047,8 @@ public class MapLibreMapWidget {
 	public void onResume() {
 		MapDataConnection.onResume(parent);
 		mapView.onResume();
+		reloadStyleIfChanged();
+		applySlopeOverlaySetting();
 	}
 
 	public void onPause() {
@@ -3004,6 +3076,9 @@ public class MapLibreMapWidget {
 		DownloadService.removeListener(downloads);
 		Bookmarks.removeListener(bookmarksChanged);
 		RouteStartPicks.shared().removeListener(startPicked);
+		if (slopeOverlay != null) {
+			slopeOverlay.onDestroy();
+		}
 		destroyed = true;
 		map = null;
 		styleLoaded = false;
@@ -3030,31 +3105,46 @@ public class MapLibreMapWidget {
 	/**
 	 * Which map a widget is. Each profile remembers its camera, GPS following and rotation for the
 	 * running session, starting from its own defaults when the app starts. The AR minimap also
-	 * keeps its tilt, across app restarts; the other maps open flat.
+	 * keeps its tilt, across app restarts; the other maps open flat. The style picked is kept
+	 * across app restarts too: one for the editors, one for all the other maps.
 	 */
 	public enum Profile {
 		/**
 		 * The AR minimap: fits the AR range, follows the GPS, turns with the compass and credits
 		 * the terrain the AR view places POIs on.
 		 */
-		AR_MINIMAP(true, RotationMode.AUTO, true, Configs.ConfigKey.arMinimapTilt),
-		/** The node editor: stays on the node being edited instead of following the GPS. */
-		NODE_EDITOR(false, RotationMode.STATIC, false, null),
+		AR_MINIMAP(true, RotationMode.AUTO, true, false, Configs.ConfigKey.mapStyleId,
+				Configs.ConfigKey.arMinimapTilt),
+		/**
+		 * The node and relation editors: stays on what is being edited instead of following the
+		 * GPS, can show the slopes and cliffs of the ground, to map by, and keeps a style of its
+		 * own.
+		 */
+		NODE_EDITOR(false, RotationMode.STATIC, false, true, Configs.ConfigKey.editorMapStyleId,
+				null),
 		/** Every other map. */
-		DEFAULT(true, RotationMode.STATIC, false, null);
+		DEFAULT(true, RotationMode.STATIC, false, false, Configs.ConfigKey.mapStyleId, null);
 
 		private final boolean followObserver;
 		private final RotationMode rotationMode;
 		private final boolean creditTerrain;
+		// Whether the map can colour the ground by its slope and outline its cliffs, see
+		// SlopeOverlay, as Configs.ConfigKey.showSlopeOverlay says.
+		private final boolean slopeOverlay;
+		// The setting keeping the map's style, which the layer button changes. The editors' is
+		// null until they pick one, see getSelectedStyle.
+		private final Configs.ConfigKey styleKey;
 		// The setting keeping the map's tilt, which it opens at and saves as it is tilted, null
 		// for a map that opens flat.
 		private final Configs.ConfigKey tiltKey;
 
 		Profile(boolean followObserver, RotationMode rotationMode, boolean creditTerrain,
-		        Configs.ConfigKey tiltKey) {
+		        boolean slopeOverlay, Configs.ConfigKey styleKey, Configs.ConfigKey tiltKey) {
 			this.followObserver = followObserver;
 			this.rotationMode = rotationMode;
 			this.creditTerrain = creditTerrain;
+			this.slopeOverlay = slopeOverlay;
+			this.styleKey = styleKey;
 			this.tiltKey = tiltKey;
 		}
 	}

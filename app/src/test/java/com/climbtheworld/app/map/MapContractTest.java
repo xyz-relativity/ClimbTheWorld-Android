@@ -291,6 +291,17 @@ public class MapContractTest {
 	}
 
 	@Test
+	public void theSlopeOverlayGoesUnderWhatEveryStyleDrawsOverItsGround() {
+		// Over the relief shading and the satellite imagery, under Liberty's rivers, roads,
+		// buildings and labels.
+		for (MapStyleDefinition style : MapStyleRegistry.getAvailableStyles()) {
+			assertEquals(style.getId(), "waterway_tunnel", style.getOverlayBelowLayerId());
+		}
+		assertNull(new MapStyleDefinition("id", "Name", "https://example.org")
+				.getOverlayBelowLayerId());
+	}
+
+	@Test
 	public void styleRegistryColoursTheGroundOfColorReliefAndSlopes() {
 		MapStyleDefinition liberty = MapStyleRegistry.OPEN_FREE_MAP_LIBERTY;
 		assertEquals(MapStyleDefinition.Ground.BASE_MAP, liberty.getGround());

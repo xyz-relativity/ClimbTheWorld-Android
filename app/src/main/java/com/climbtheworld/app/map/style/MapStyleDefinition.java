@@ -131,6 +131,16 @@ public final class MapStyleDefinition {
 		return groundBelowLayerId;
 	}
 
+	/**
+	 * @return the layer of the style that what is drawn over its ground goes under, such as the
+	 * slope overlay of the editors' maps: over what colours and shades the ground, under the
+	 * rest. The one its relief is shaded under, or else the one its ground is coloured under; null
+	 * when it has neither
+	 */
+	public String getOverlayBelowLayerId() {
+		return shadingBelowLayerId != null ? shadingBelowLayerId : groundBelowLayerId;
+	}
+
 	@Override
 	public boolean equals(Object other) {
 		if (this == other) {
