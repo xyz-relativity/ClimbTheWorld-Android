@@ -92,7 +92,26 @@ public class PinZoomWindowsTest {
 	}
 
 	@Test
-	public void wallsOfOneAreaChangeWithTheFirstOfThem() {
+	public void cragsOfOneAreaShowTheirRoutesOnceTheirPinsStandWellApart() {
+		// As Rumney or Grand Morne: walls side by side along a cliff, 35 m from one to the
+		// next, their routes 2 m apart, a slim pin apart at 19.5 only.
+		List<String> walls = new ArrayList<>();
+		for (int index = 0; index < 6; index++) {
+			crag("wall" + index, at(index * 35, 0), 30, routesAlong(index * 35, 0, 2, 15));
+			walls.add("wall" + index);
+		}
+		area("cliff", at(90, 0), 210, walls.toArray(new String[0]));
+
+		PinZoomWindows.Result result = compute();
+
+		// 35 m are CRAG_SPACING_DP on the screen at zoom 17.45: a wall or two fill the view.
+		for (String wall : walls) {
+			assertEquals(wall, 17.5f, result.window(wall).handover, DELTA);
+		}
+	}
+
+	@Test
+	public void cragsFarApartShowTheirRoutesAsSoonAsTheyMay() {
 		crag("first", at(0, 0), 60, routesAlong(0, 0, 20, 4));
 		crag("second", at(1000, 0), 20, routesAlong(1000, 0, 5, 5));
 		crag("third", at(2000, 0), 10, routesAlong(2000, 0, 2, 6));
@@ -100,10 +119,23 @@ public class PinZoomWindowsTest {
 
 		PinZoomWindows.Result result = compute();
 
-		// By themselves: 16, 18 and 19.5. Once one changes, they all do.
+		// Their pins stand well apart long before the routes may show, whatever their routes
+		// would have by themselves: 16, 18 and 19.5. They change all together.
 		for (String crag : Arrays.asList("first", "second", "third")) {
-			assertEquals(crag, 16f, result.window(crag).handover, DELTA);
+			assertEquals(crag, PinZoomWindows.ROUTE_MIN, result.window(crag).handover, DELTA);
 		}
+	}
+
+	@Test
+	public void cragAloneInItsAreaHandsOverWhereItsRoutesStandSideBySide() {
+		crag("crag", at(0, 0), 20, routesAlong(0, 0, 5, 5));
+		crag("empty", at(500, 0), 20, Collections.emptyList());
+		area("area", at(250, 0), 500, "crag", "empty");
+
+		PinZoomWindows.Result result = compute();
+
+		// No other pin to stand apart from: 5 m from a route to the next, a slim pin at 18.
+		assertEquals(18f, result.window("crag").handover, DELTA);
 	}
 
 	@Test
@@ -122,13 +154,14 @@ public class PinZoomWindowsTest {
 		assertEquals(result.window("top").handover, sector.start, DELTA);
 		assertEquals(sector.start, result.window("wall").start, DELTA);
 		// The sector is ready to show its crags as soon as it may: that does not bring out the
-		// routes of the crags next to it, which change together at 16, with the first of them.
+		// routes of the crags next to it, which change together once their pins stand well
+		// apart, 200 m from one to the other: no sooner than the routes may show.
 		assertEquals(13f, sector.start, DELTA);
 		assertEquals(sector.start + PinZoomWindows.MIN_WINDOW, sector.handover, DELTA);
-		assertEquals(16f, result.window("slab").handover, DELTA);
-		assertEquals(16f, result.window("wall").handover, DELTA);
+		assertEquals(PinZoomWindows.ROUTE_MIN, result.window("slab").handover, DELTA);
+		assertEquals(PinZoomWindows.ROUTE_MIN, result.window("wall").handover, DELTA);
 		assertEquals(sector.handover, result.window("inner1").start, DELTA);
-		assertEquals(16f, result.window("inner1").handover, DELTA);
+		assertEquals(PinZoomWindows.ROUTE_MIN, result.window("inner1").handover, DELTA);
 	}
 
 	@Test
@@ -236,9 +269,9 @@ public class PinZoomWindowsTest {
 		assertEquals(b.handover, c.handover, DELTA);
 		assertEquals(b.handover, b1.start, DELTA);
 		assertEquals(c.handover, result.window("c1").start, DELTA);
-		// The crags of B, with routes 20, 16 and 15 m apart, hand over together too, with
-		// the first of them.
-		assertEquals(16f, b1.handover, DELTA);
+		// The crags of B, about 600 m from one to the next, hand over together too, their
+		// pins well apart long before the routes may show.
+		assertEquals(PinZoomWindows.ROUTE_MIN, b1.handover, DELTA);
 		assertEquals(b1.handover, result.window("b2").handover, DELTA);
 		assertEquals(b1.handover, result.window("b3").handover, DELTA);
 		// Never a pin along with those of what it holds.
@@ -322,7 +355,8 @@ public class PinZoomWindowsTest {
 
 		assertEquals(18f, result.window("bloc").handover, DELTA);
 		assertEquals(18f, result.window("face0").start, DELTA);
-		assertEquals(PinZoomWindows.ROUTE_MAX, result.window("face0").handover, DELTA);
+		// Faces 10 m apart: their pins stand well apart at zoom 19.26.
+		assertEquals(19.5f, result.window("face0").handover, DELTA);
 	}
 
 	@Test

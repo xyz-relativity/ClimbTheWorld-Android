@@ -328,40 +328,53 @@ public final class ClimbingGeometryBuilder {
 
 	/**
 	 * The area and crag relations among the collections, as PinZoomWindows takes them. Their
-	 * zooms depend on all they hold, so the areas and crags that are their members but not
-	 * among the collections, being out of the bounds, are read for where they are; these hold
-	 * nothing in the bounds, so nothing of theirs is told.
+	 * zooms depend on all they hold, never on the view: the areas and crags that are their
+	 * members but not among the collections, being out of the bounds, are read too, and those
+	 * these hold in turn, each with what it holds as one in the bounds, so that the crags of an
+	 * area hand over at the same zoom whichever of them the bounds take in. Only their nodes
+	 * are not told, none being in the bounds.
 	 *
-	 * @param loadedNodes     the nodes of the collections, those of their members included
+	 * @param loadedNodes     the nodes of the collections, those of their members included,
+	 *                        nested ones too, as a relation stores them all
 	 * @param loadCollections reads the ways and relations of the IDs
 	 */
 	static List<PinZoomWindows.Site> toSites(
 			Collection<OsmCollectionEntity> collections, Map<Long, OsmNode> loadedNodes,
 			Function<List<Long>, Collection<OsmCollectionEntity>> loadCollections) {
+		// Those in the bounds first, then those read for them.
 		Map<Long, OsmCollectionEntity> sites = new LinkedHashMap<>();
 		for (OsmCollectionEntity collection : collections) {
 			if (isSite(collection)) {
 				sites.put(collection.osmID, collection);
 			}
 		}
+		int inBounds = sites.size();
 		Map<Long, List<Long>> memberIds = new HashMap<>();
-		Set<Long> missing = new HashSet<>();
-		for (OsmCollectionEntity site : sites.values()) {
-			List<Long> members =
-					RelationMembers.relationRefs(RelationMembers.of(site.jsonNodeInfo));
-			memberIds.put(site.osmID, members);
-			for (Long member : members) {
-				if (!sites.containsKey(member)) {
-					missing.add(member);
+		Set<Long> asked = new HashSet<>();
+		List<OsmCollectionEntity> unread = new ArrayList<>(sites.values());
+		// A level of the nest a turn, each member asked for once.
+		while (!unread.isEmpty()) {
+			List<Long> missing = new ArrayList<>();
+			for (OsmCollectionEntity site : unread) {
+				List<Long> members =
+						RelationMembers.relationRefs(RelationMembers.of(site.jsonNodeInfo));
+				memberIds.put(site.osmID, members);
+				for (Long member : members) {
+					if (!sites.containsKey(member) && asked.add(member)) {
+						missing.add(member);
+					}
 				}
 			}
-		}
-		Map<Long, OsmCollectionEntity> outside = new HashMap<>();
-		if (!missing.isEmpty()) {
-			for (OsmCollectionEntity collection : loadCollections.apply(new ArrayList<>(missing))) {
+			unread = new ArrayList<>();
+			if (missing.isEmpty()) {
+				break;
+			}
+			for (OsmCollectionEntity collection : loadCollections.apply(missing)) {
 				// One without any node stored is nowhere: no pin to stand apart from.
-				if (isSite(collection) && hasLocation(collection)) {
-					outside.put(collection.osmID, collection);
+				if (isSite(collection) && hasLocation(collection)
+						&& !sites.containsKey(collection.osmID)) {
+					sites.put(collection.osmID, collection);
+					unread.add(collection);
 				}
 			}
 		}
@@ -372,9 +385,6 @@ public final class ClimbingGeometryBuilder {
 			Set<Long> memberNodes = new HashSet<>();
 			for (Long memberId : memberIds.get(site.osmID)) {
 				OsmCollectionEntity member = sites.get(memberId);
-				if (member == null) {
-					member = outside.get(memberId);
-				}
 				if (member != null && member != site) {
 					children.add(siteKey(memberId));
 					memberNodes.addAll(member.osmNodes);
@@ -387,11 +397,8 @@ public final class ClimbingGeometryBuilder {
 					routeStarts.add(new MapCoordinate(node.decimalLatitude, node.decimalLongitude));
 				}
 			}
-			result.add(toSite(site, children, routeStarts, site.osmNodes));
-		}
-		for (OsmCollectionEntity site : outside.values()) {
-			result.add(toSite(site, Collections.emptyList(), Collections.emptyList(),
-					Collections.emptyList()));
+			result.add(toSite(site, children, routeStarts,
+					result.size() < inBounds ? site.osmNodes : Collections.emptyList()));
 		}
 		return result;
 	}
