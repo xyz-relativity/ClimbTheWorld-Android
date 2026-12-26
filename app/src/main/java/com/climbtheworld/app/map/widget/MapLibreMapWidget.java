@@ -16,6 +16,7 @@ import static org.maplibre.android.style.layers.PropertyFactory.iconAnchor;
 import static org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement;
 import static org.maplibre.android.style.layers.PropertyFactory.iconImage;
 import static org.maplibre.android.style.layers.PropertyFactory.iconOpacity;
+import static org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotate;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment;
 import static org.maplibre.android.style.layers.PropertyFactory.lineCap;
@@ -1110,6 +1111,10 @@ public class MapLibreMapWidget {
 				.withProperties(
 						iconImage(TAP_IMAGE_ID),
 						iconAnchor(Property.ICON_ANCHOR_CENTER),
+						// Lies flat on the map when it is tilted, as the location marker, whose
+						// rotation alignment brings this along. This one has no heading, so it does
+						// not turn with the map.
+						iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
 						iconAllowOverlap(true),
 						iconIgnorePlacement(true)));
 		style.addLayer(new SymbolLayer(POI_LAYER_ID, POI_SOURCE_ID)
