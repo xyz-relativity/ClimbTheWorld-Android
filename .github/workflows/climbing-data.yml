@@ -1,8 +1,11 @@
 name: Extract climbing data
 
-# Writes the climbing data of the whole world to one file, see .github/scripts/climbing_data.py.
+# Writes the climbing data of the whole world to one file, see .github/scripts/climbing_data.py, and a
+# page with its figures by country, see .github/scripts/climbing_stats.py.
 # Every run keeps its files as the climbing-data artifact, which only people signed in to GitHub can
-# download, for a while. With publish ticked, they also go to GitHub Pages, for the app to download:
+# download, for a while. With publish ticked, they also go to GitHub Pages, for people to read and for
+# the app to download:
+#   https://<owner>.github.io/<repository>/   (the page, index.html)
 #   https://<owner>.github.io/<repository>/climbing.json.gz
 #   https://<owner>.github.io/<repository>/climbing-info.json
 # That needs Settings > Pages > Source set to "GitHub Actions" once. Pages rather than a release, as
@@ -55,7 +58,7 @@ jobs:
           python3 .github/scripts/climbing_data.py \
             --out climbing-data \
             --user-agent "$AGENT" \
-            --countries app/src/main/res/raw/country_bbox.csv \
+            --app app/src/main \
             --previous "$PUBLISHED/climbing-info.json" \
             "${OPTIONS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 

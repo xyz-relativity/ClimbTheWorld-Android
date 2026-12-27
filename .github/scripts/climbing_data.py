@@ -4,7 +4,7 @@
 climbing.json.gz has the elements the app downloads for a country (OsmUtils.buildCountryQuery), for
 all countries at once, in the format of an Overpass answer. Each element also has "countries", the
 ISO 3166-1 codes of the countries whose download it is part of. climbing-info.json tells how old the
-data is and what is in it, without downloading it.
+data is and what is in it, without downloading it. index.html shows its figures, see climbing_stats.py.
 
 The data comes from Postpass (https://postpass.geofabrik.de), an SQL database of OpenStreetMap that
 is updated every few minutes. It is a free service: the queries go one at a time, use its indexes
@@ -18,12 +18,15 @@ import gzip
 import hashlib
 import json
 import pathlib
-import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import climbing_stats
+from climbing_tags import (CLIMBING_NODES, CLIMBING_WAYS, FACILITY_LEISURE, SPORT_CLIMBING,
+                           is_climbing_sport, is_facility)
 
 POSTPASS = "https://postpass.geofabrik.de/api/interpreter"
 TAGINFO = "https://taginfo.openstreetmap.org/api/4/key/values"
@@ -38,14 +41,9 @@ RETRY_WAITS_SECONDS = (60, 180)
 
 DATA_FILE = "climbing.json.gz"
 INFO_FILE = "climbing-info.json"
+PAGE_FILE = "index.html"
 COPYRIGHT = ("The data included in this document is from www.openstreetmap.org. "
              "The data is made available under ODbL.")
-
-# The rules of OsmUtils.buildCountryQuery, which have to stay the same as there.
-SPORT_CLIMBING = r"(^|;) *climbing *(;|$)"
-CLIMBING_NODES = {"route_bottom", "route_top", "route", "crag", "boulder"}
-CLIMBING_WAYS = {"route", "boulder"}
-FACILITY_LEISURE = {"sports_centre", "sports_hall", "pitch"}
 
 MEMBER_TYPES = {"N": "node", "W": "way", "R": "relation"}
 TYPE_ORDER = ("node", "way", "relation")
@@ -222,17 +220,6 @@ def queries(climbing_sports):
 
 # --- Putting the elements together ---
 
-def is_climbing_sport(sport):
-    return re.search(SPORT_CLIMBING, sport) is not None
-
-
-def is_facility(tags, building_counts):
-    return is_climbing_sport(tags.get("sport", "")) and (
-        tags.get("leisure") in FACILITY_LEISURE
-        or tags.get("tower:type") == "climbing"
-        or building_counts and tags.get("building", "no") != "no")
-
-
 def way_points(way):
     """The points of the shape of a way, as places, or None if it is not a single line or outline."""
     shape = way["shape"]
@@ -375,6 +362,9 @@ def build_elements(data, outline_nodes):
     result = sorted(elements.values(), key=lambda item: (TYPE_ORDER.index(item["type"]), item["id"]))
     for element in result:
         element["countries"] = sorted(element["countries"])
+        # As Overpass has them: of two grades, the app shows the first it can read.
+        if "tags" in element:
+            element["tags"] = dict(sorted(element["tags"].items()))
     return result, without_nodes
 
 
@@ -418,7 +408,7 @@ def load_previous(location, user_agent):
         raise Failure(f"The published file cannot be compared with: {error}") from error
 
 
-def write(folder, elements, info):
+def write(folder, elements, info, app):
     content = json.dumps({"version": 0.6, "generator": "ClimbTheWorld",
                           "osm3s": {"timestamp_osm_base": info["timestamp"], "copyright": COPYRIGHT},
                           "elements": elements}, ensure_ascii=False, separators=(",", ":")).encode()
@@ -428,6 +418,7 @@ def write(folder, elements, info):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / DATA_FILE).write_bytes(packed)
     (folder / INFO_FILE).write_text(json.dumps(info, indent=1) + "\n")
+    (folder / PAGE_FILE).write_text(climbing_stats.page(elements, info, app), encoding="utf-8")
 
 
 def summary(info, elements, without_nodes, no_border):
@@ -452,8 +443,8 @@ def main():
     parser.add_argument("--out", type=pathlib.Path, required=True, help="folder to write the files to")
     parser.add_argument("--user-agent", required=True,
                         help="who is asking, which the servers require, with a way to reach them")
-    parser.add_argument("--countries", type=pathlib.Path,
-                        help="the app's country_bbox.csv, to report the countries with no border")
+    parser.add_argument("--app", type=pathlib.Path, required=True,
+                        help="the app/src/main folder, for its countries and its grade table")
     parser.add_argument("--previous", help="file or https address of the published " + INFO_FILE)
     parser.add_argument("--accept-losses", action="store_true",
                         help="write the files even if much is missing since the previous ones")
@@ -480,12 +471,9 @@ def main():
         if found:
             raise Failure("Too much is missing since the published file: " + "; ".join(found))
 
-    no_border = []
-    if options.countries:
-        borders = {row["iso"].strip().upper() for row in data["countries"]}
-        rows = options.countries.read_text(encoding="utf-8").splitlines()[1:]
-        no_border = sorted({row.split(",")[0] for row in rows if row.strip()} - borders)
-    write(options.out, elements, info)
+    borders = {row["iso"].strip().upper() for row in data["countries"]}
+    no_border = sorted(climbing_stats.country_names(options.app).keys() - borders)
+    write(options.out, elements, info, options.app)
     print(summary(info, elements, without_nodes, no_border))
 
 

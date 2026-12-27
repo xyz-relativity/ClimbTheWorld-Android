@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClimbTheWorld climbing data</title>
+<meta name="description" content="The climbing routes, crags, areas and gyms mapped in OpenStreetMap, by country.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M10 86L15 56L22 44L30 40L36 26L46 20L56 26L64 22L73 32L79 46L86 58L90 86Z' fill='%23fff' stroke='%23257de0' stroke-width='8' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* The template of the page climbing_stats.py writes: the figures take the place of the line in the
+   script element with the id stats. */
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7;
+  --axis: #c2c2c2; --border: rgba(11, 11, 11, .1); --series: #257de0; --series-hover: #1b64be;
+  --track: #cce3fd; --rest: #c2c2c2; --link: #1b64be; --wash: rgba(37, 125, 224, .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030;
+    --axis: #474747; --border: rgba(255, 255, 255, .1); --series: #338ced; --series-hover: #6aabf1;
+    --track: #0e3d7e; --rest: #5a5a5a; --link: #84b9f3; --wash: rgba(51, 140, 237, .14);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main, header, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+a { color: var(--link); }
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; }
+h2 { font-size: 21px; line-height: 1.3; }
+h3 { font-size: 15px; }
+.muted { color: var(--ink-2); }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; gap: 16px 20px; align-items: center; padding-top: 32px; }
+header svg { width: 64px; height: 64px; flex: none; padding: 6px; border-radius: 14px;
+  background: #fff; border: 1px solid var(--border); }
+header .title { flex: 1 1 300px; }
+.files { text-align: right; }
+.button { display: inline-block; padding: 9px 16px; border-radius: 8px; background: var(--link);
+  color: var(--surface); font-weight: 600; text-decoration: none; }
+.files p { margin-top: 4px; font-size: 13px; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 28px 0 20px; scroll-margin-top: 16px; }
+.controls label, .filter label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+select, input { font: inherit; color: var(--ink); background: var(--surface); min-height: 40px;
+  border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; max-width: 100%; }
+#country { width: 260px; }
+input { width: 260px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+.tiles { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; margin-top: 12px; }
+.tiles .card { display: flex; flex-direction: column; justify-content: flex-end; }
+.tiles dt { color: var(--ink-2); font-size: 14px; }
+.tiles dd { font-size: 28px; line-height: 1.2; font-weight: 600; }
+.tiles .hero dd { font-size: 56px; line-height: 1.05; letter-spacing: -.02em; }
+.tiles .hero .extra { font-size: 13px; line-height: 1.5; font-weight: 400; letter-spacing: 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.charts { display: grid; gap: 12px; margin-top: 12px; }
+.card > .muted { font-size: 13px; }
+
+.plot { position: relative; margin-top: 16px; padding-left: 46px; border-radius: 4px; }
+.columns { position: relative; display: grid; height: 220px; align-items: end; border-bottom: 1px solid var(--axis); }
+.line { position: absolute; left: 46px; right: 0; border-top: 1px solid var(--grid); }
+.line span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%);
+  font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.column { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end;
+  align-items: center; padding: 0 1px; }
+.column i { display: block; width: 100%; max-width: 24px; background: var(--series); border-radius: 4px 4px 0 0; }
+.column.on i { background: var(--series-hover); }
+.column.on { background: var(--wash); }
+.column b { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.labels { display: grid; font-size: 12px; color: var(--ink-2); padding-top: 6px; min-height: 26px; }
+.labels span { display: flex; justify-content: center; white-space: nowrap; width: 100%; min-width: 0; }
+
+.bars { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin-top: 14px; }
+.bars dt { font-size: 14px; }
+.bars dd { display: flex; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bars i { display: block; height: 16px; background: var(--series); border-radius: 0 4px 4px 0; flex: none; }
+.bars .rest i { background: var(--rest); }
+.bars .track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.bars .track i { height: 100%; border-radius: 4px; }
+.bars .share { width: 3em; text-align: right; }
+
+details { margin-top: 12px; font-size: 14px; }
+summary { cursor: pointer; color: var(--link); }
+details table { width: auto; margin-top: 8px; }
+
+.countries { margin-top: 36px; }
+.filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin: 12px 0; }
+.scroll { overflow-x: auto; padding: 4px 0; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 14px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-size: 13px; font-weight: 600; color: var(--ink-2); border-bottom: 1px solid var(--axis); }
+tbody tr + tr > * { border-top: 1px solid var(--grid); }
+tbody th { font-weight: 400; }
+tbody tr:hover { background: var(--wash); }
+tbody tr.chosen { background: var(--wash); box-shadow: inset 3px 0 var(--series); }
+td.meter { width: 26%; min-width: 90px; padding-left: 0; }
+td.meter i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--series); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 4px 0; cursor: pointer; }
+thead button { font-weight: 600; }
+thead button::after { content: "\2195"; margin-left: 4px; opacity: .45; }
+thead [aria-sort="ascending"] button::after { content: "\2191"; opacity: 1; }
+thead [aria-sort="descending"] button::after { content: "\2193"; opacity: 1; }
+tbody button { color: var(--link); text-align: left; }
+tbody button:hover { text-decoration: underline; }
+.flag { display: inline-block; width: 1.9em; }
+#more { color: var(--link); padding: 10px 14px; }
+
+#tip { position: fixed; z-index: 1; pointer-events: none; padding: 6px 10px; border-radius: 8px; font-size: 13px;
+  background: var(--surface); border: 1px solid var(--axis); box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+#tip b { font-size: 15px; }
+[hidden] { display: none !important; }
+
+footer { margin-top: 36px; padding-bottom: 40px; font-size: 14px; color: var(--ink-2); display: grid; gap: 8px; }
+
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: 1fr 1fr 1fr; }
+  .tiles .hero { grid-column: 1 / -1; }
+  .tiles .card { padding: 12px 14px; }
+  .tiles dd { font-size: 22px; }
+  .pair { grid-template-columns: 1fr; }
+  .files { text-align: left; }
+  td.meter, th.meter { display: none; }
+  th, td { padding: 7px 10px; }
+  #country, input, .controls label, .filter label { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <path fill="#000000" d="m75.17,60.31c0,-2.50 -2.03,-4.54 -4.53,-4.54 -2.50,0 -4.53,2.04 -4.53,4.54 0,1.85 1.11,3.45 2.70,4.15 0.00,3.40 1.37,4.70 1.43,4.88 0.05,0.17 0.21,0.29 0.4,0.29 0.18,0 0.34,-0.11 0.4,-0.29 0.05,-0.17 1.42,-1.47 1.43,-4.88 1.59,-0.70 2.70,-2.30 2.70,-4.15zM70.64,68.43c-0.92,-1.61 -0.93,-1.62 -0.98,-3.68 0.31,0.07 0.64,0.11 0.98,0.11 0.33,0 0.66,-0.04 0.98,-0.11 -0.05,2.05 -0.04,2.06 -0.98,3.68zM70.64,64.02c-2.03,0 -3.69,-1.66 -3.69,-3.70 0,-2.04 1.65,-3.70 3.69,-3.70 2.03,0 3.69,1.66 3.69,3.70 0,2.04 -1.65,3.70 -3.69,3.70zM34.47,64.87c0,-3.12 -2.53,-5.66 -5.65,-5.66 -3.11,0 -5.65,2.54 -5.65,5.66 0,2.31 1.38,4.29 3.37,5.18 0.01,4.24 1.71,5.86 1.78,6.08 0.07,0.21 0.27,0.36 0.49,0.36 0.22,0 0.42,-0.14 0.49,-0.36 0.07,-0.22 1.77,-1.84 1.78,-6.08 1.98,-0.88 3.37,-2.87 3.37,-5.18zM28.82,74.99c-1.15,-2.01 -1.16,-2.02 -1.22,-4.59 0.39,0.08 0.80,0.13 1.22,0.13 0.42,0 0.83,-0.05 1.22,-0.13 -0.06,2.55 -0.05,2.56 -1.22,4.59zM28.82,69.48c-2.53,0 -4.60,-2.07 -4.60,-4.61 0,-2.54 2.06,-4.61 4.60,-4.61 2.53,0 4.60,2.07 4.60,4.61 0,2.54 -2.06,4.61 -4.60,4.61zM61.83,61.05c0,-4.28 -3.47,-7.77 -7.75,-7.77 -4.27,0 -7.75,3.48 -7.75,7.77 0,3.17 1.90,5.9 4.62,7.10 0.01,5.82 2.34,8.04 2.44,8.35 0.09,0.29 0.37,0.49 0.68,0.49 0.31,0 0.58,-0.2 0.68,-0.49 0.1,-0.30 2.43,-2.52 2.44,-8.35 2.72,-1.20 4.62,-3.93 4.62,-7.10zM54.08,74.93c-1.58,-2.76 -1.59,-2.78 -1.68,-6.3 0.54,0.12 1.10,0.18 1.68,0.18 0.57,0 1.13,-0.06 1.68,-0.18 -0.08,3.51 -0.07,3.52 -1.68,6.3zM54.08,67.38c-3.48,0 -6.31,-2.84 -6.31,-6.33 0,-3.49 2.83,-6.33 6.31,-6.33 3.48,0 6.31,2.84 6.31,6.33 0,3.49 -2.83,6.33 -6.31,6.33zM73.49,13c-8.85,0 -16.06,7.20 -16.06,16.05 0,2.28 0.47,4.5 1.40,6.57 0.38,0.85 1.38,1.23 2.23,0.84 0.85,-0.38 1.23,-1.38 0.84,-2.23 -0.73,-1.63 -1.10,-3.38 -1.10,-5.18 0,-6.99 5.68,-12.67 12.68,-12.67 6.99,0 12.68,5.68 12.68,12.67 0,4.97 -2.92,9.50 -7.46,11.55 -0.85,0.38 -1.22,1.38 -0.84,2.23 0.28,0.62 0.89,0.99 1.54,0.99 0.23,0 0.46,-0.04 0.69,-0.15 5.74,-2.59 9.44,-8.34 9.44,-14.63 0,-8.85 -7.20,-16.05 -16.06,-16.05zM16.88,83.62l-12.26,0l17.56,-30.40 4.81,4.81c0.33,0.33 0.76,0.49 1.19,0.49 0.43,0 0.86,-0.16 1.19,-0.49l3.31,-3.31 7.99,1.55 2.42,4.19c0.31,0.54 0.88,0.84 1.46,0.84 0.28,0 0.57,-0.07 0.84,-0.22 0.80,-0.46 1.08,-1.5 0.61,-2.30l-6.48,-11.23 3.70,-6.42 6.33,5.59c0.32,0.28 0.72,0.42 1.11,0.42 0.43,0 0.86,-0.16 1.19,-0.49l3.82,-3.82 5.03,8.72c0.31,0.54 0.88,0.84 1.46,0.84 0.28,0 0.57,-0.07 0.84,-0.22 0.80,-0.46 1.08,-1.5 0.61,-2.30l-1.93,-3.35 6.08,-10.54 10.50,18.18 -1.94,1.43c-0.75,0.55 -0.91,1.61 -0.35,2.36 0.33,0.44 0.84,0.68 1.36,0.68 0.34,0 0.70,-0.10 1.00,-0.33l5.98,-4.42 11.44,29.75l-12.63,0l-4.31,-7.47c-0.46,-0.80 -1.5,-1.08 -2.30,-0.61 -0.80,0.46 -1.08,1.49 -0.61,2.30l3.33,5.78L23.64,83.62m0,3.37L98.31,86.99c0.55,0 1.07,-0.27 1.39,-0.73 0.31,-0.45 0.38,-1.04 0.18,-1.56l-13.12,-34.12c-0.18,-0.49 -0.59,-0.86 -1.10,-1.01 -0.50,-0.14 -1.05,-0.05 -1.47,0.26l-3.09,2.28 -11.77,-20.38c-0.30,-0.52 -0.86,-0.84 -1.46,-0.84 -0.60,0 -1.16,0.32 -1.46,0.84l-6.57,11.38 -9.34,-16.17c-0.30,-0.52 -0.86,-0.84 -1.46,-0.84 -0.60,0 -1.16,0.32 -1.46,0.84l-9.94,17.21 -2.20,-3.81c0,0 -0,-0 -0,-0l0,-0l-3.38,-5.85c-0.30,-0.52 -0.86,-0.84 -1.46,-0.84 -0.60,0 -1.16,0.32 -1.46,0.84l-28.86,49.98c-0.30,0.52 -0.30,1.16 0,1.68 0.30,0.52 0.86,0.84 1.46,0.84l15.19,0m15.57,-35.77c-0.55,-0.10 -1.12,0.06 -1.51,0.46l-2.75,2.75 -4.25,-4.25 6.62,-11.47 1.92,3.32l0,0l3.67,6.37c0.00,0.00 0.00,0.01 0.01,0.02l2.28,3.96zM50.64,43.13 L44.98,38.12 49.01,31.16 53.99,39.78z"/>
+    <path fill="#ffff00" fill-opacity=".9" d="m28.66,60.36c-2.46,0.02 -4.61,2.39 -4.28,4.86 0.01,2.03 1.81,3.86 3.80,4.11 2.26,0.37 4.59,-1.28 5.05,-3.51 0.14,-1.30 0.07,-2.73 -0.85,-3.75 -0.87,-1.12 -2.29,-1.77 -3.71,-1.71z"/>
+    <path fill="#ffff00" fill-opacity=".9" d="m27.69,71.54c0.08,1.07 0.31,2.36 1.15,3.07 1.02,-1.07 1.07,-2.68 1.17,-4.08l-2.41,0c0.02,0.33 0.05,0.67 0.08,1.00z"/>
+    <path fill="#00ff00" fill-opacity=".9" d="m53.93,54.82c-3.65,-0.04 -6.68,3.70 -5.99,7.26 0.52,3.30 4.02,5.87 7.34,5.07 3.40,-0.59 5.84,-4.38 4.80,-7.71 -0.75,-2.64 -3.32,-4.79 -6.15,-4.62z"/>
+    <path fill="#00ff00" fill-opacity=".9" d="m52.46,68.74c0.00,1.89 0.19,3.90 1.33,5.5 0.13,0.41 0.43,0.47 0.57,0.01 0.69,-1.05 1.19,-2.24 1.21,-3.52 0.03,-0.65 0.21,-1.37 0.10,-1.99 -1.07,0.17 -2.14,0.16 -3.22,0z"/>
+    <path fill="#ff0000" fill-opacity=".9" d="m70.56,56.72c-2.13,-0.00 -3.93,2.13 -3.45,4.24 0.32,1.88 2.35,3.36 4.26,2.87 2.39,-0.37 3.67,-3.45 2.31,-5.44 -0.64,-1.07 -1.86,-1.73 -3.12,-1.67z"/>
+    <path fill="#ff0000" fill-opacity=".9" d="m69.76,65.77c0.06,0.83 0.31,1.80 0.91,2.38 0.71,-0.93 0.87,-2.11 0.87,-3.25 -0.54,0.17 -1.87,-0.38 -1.81,0.35 0.01,0.17 0.02,0.34 0.03,0.51z"/>
+    <path fill="#ffffff" fill-opacity=".9" d="m67.81,36.57c-2.11,3.20 -3.92,6.60 -5.88,9.90 0.72,1.59 2.46,3.21 1.90,5.08 -0.82,1.34 -3.06,0.94 -3.47,-0.57 -1.62,-2.46 -2.84,-5.25 -4.60,-7.57 -1.90,0.88 -2.92,3.30 -5.04,3.83 -1.50,-0.30 -2.47,-1.82 -3.70,-2.66 -1.24,-1.06 -2.44,-2.20 -3.75,-3.18 -1.19,2.03 -2.36,4.08 -3.54,6.12 2.21,3.72 4.25,7.60 6.62,11.20 1.14,-2.20 2.74,-4.37 5.23,-5.17 2.51,-0.50 5.36,-0.38 7.41,1.34 4.12,3.05 3.74,10.26 -0.73,12.82 -1.54,0.71 -0.68,2.64 -1.27,3.92 -0.59,1.91 -1.07,4.22 -2.75,5.48 -1.03,-0.07 -1.44,-1.50 -1.97,-2.26 -1.02,-2.03 -1.19,-4.36 -1.43,-6.55 -2.41,-1.37 -4.47,-3.79 -4.50,-6.71 0.21,-1.42 -1.03,-0.12 -1.72,-0.24 -1.72,0.1 -2.05,-2.02 -2.89,-3.11 -0.57,-0.91 -0.93,-2.23 -2.28,-2.1 -2.22,-0.45 -4.45,-0.86 -6.68,-1.28 -1.43,1.17 -2.48,3.03 -4.26,3.66 -1.78,0.10 -2.70,-1.89 -3.97,-2.84 -0.83,-0.37 -1.95,-2.94 -2.58,-1.70 -5.63,9.80 -11.38,19.58 -16.90,29.42 24.70,0.22 49.41,0.08 74.11,0.12 -1.11,-2.25 -2.92,-4.27 -3.36,-6.79 0.09,-1.65 2.62,-2.01 3.26,-0.49 1.55,2.34 2.84,4.85 4.26,7.27 4.10,-0.04 8.35,0.10 12.38,-0.07 -3.68,-9.73 -7.44,-19.46 -11.37,-29.07 -2.45,1.22 -4.33,3.54 -6.97,4.37 -1.49,-0.05 -2.32,-2.08 -1.04,-3.05 0.44,-0.66 1.65,-0.99 1.73,-1.82 -3.25,-5.82 -6.6,-11.68 -10.17,-17.27zM70.62,55.76c3.51,-0.30 5.81,4.14 3.98,6.99 -0.55,1.18 -2.33,1.50 -2.11,3.07 -0.29,1.34 -0.59,3.16 -1.86,3.90 -1.22,-0.63 -1.43,-2.36 -1.78,-3.59 -0.11,-0.75 0.09,-1.76 -0.85,-2.00 -2.84,-1.86 -2.48,-6.66 0.64,-8.03 0.62,-0.28 1.31,-0.34 1.99,-0.34zM29.08,59.16c3.72,-0.07 6.44,4.12 5.15,7.54 -0.38,1.55 -1.65,2.55 -2.84,3.46 -0.47,2.15 -0.55,4.82 -2.41,6.32 -1.20,-0.03 -1.51,-1.71 -1.92,-2.62 -0.61,-1.26 -0.24,-2.89 -1.09,-4.01 -3.61,-1.86 -3.79,-7.52 -0.44,-9.73 1.03,-0.71 2.31,-1.01 3.56,-0.96z"/>
+    <path fill="#ffffff" fill-opacity=".9" d="m49.01,31.63c-1.34,2.08 -2.67,4.24 -3.76,6.44 1.72,1.67 3.56,3.21 5.34,4.81 1.06,-1.06 2.12,-2.12 3.19,-3.19 -1.58,-2.68 -3.03,-5.49 -4.76,-8.07z"/>
+    <path fill="#ffffff" fill-opacity=".9" d="m30.51,39.33c-2.30,3.51 -4.29,7.21 -6.43,10.83 1.36,1.37 2.72,2.74 4.08,4.11 1.50,-1.14 2.69,-3.63 4.94,-3.05 1.62,0.23 3.26,0.75 4.87,0.83 -2.28,-4.34 -4.77,-8.63 -7.46,-12.74z"/>
+  </svg>
+  <div class="title">
+    <h1>ClimbTheWorld climbing data</h1>
+    <p class="muted">The climbing mapped in OpenStreetMap, as of <time id="time"></time></p>
+  </div>
+  <div class="files">
+    <a class="button" id="download" download>Download the data</a>
+    <p class="muted"><span id="size"></span> · <a href="climbing-info.json">Info file</a></p>
+  </div>
+</header>
+
+<main>
+  <noscript><p class="card">This page needs JavaScript to show its figures.</p></noscript>
+  <div class="controls">
+    <label>Country <select id="country"></select></label>
+    <label>Grades in <select id="scale"></select></label>
+  </div>
+
+  <section aria-labelledby="place">
+    <h2 id="place" aria-live="polite"></h2>
+    <dl class="tiles" id="tiles"></dl>
+    <div class="charts">
+      <figure class="card">
+        <h3>Routes by grade</h3>
+        <p class="muted" id="graded"></p>
+        <div class="plot" id="plot" tabindex="0" role="group" aria-label="Routes by grade, easiest first. Use the left and right arrow keys to read each grade."></div>
+        <details id="gradeTable"><summary>Show as a table</summary><div></div></details>
+      </figure>
+      <div class="pair">
+        <figure class="card">
+          <h3>Climbing styles</h3>
+          <p class="muted">A route can have more than one</p>
+          <dl class="bars" id="styles"></dl>
+        </figure>
+        <figure class="card">
+          <h3>Details mapped</h3>
+          <p class="muted">Share of the routes that have each one</p>
+          <dl class="bars" id="details"></dl>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="countries" aria-labelledby="countriesTitle">
+    <h2 id="countriesTitle">Countries</h2>
+    <div class="filter">
+      <label>Filter by name <input type="search" id="query" autocomplete="off" placeholder="e.g. Austria"></label>
+      <p class="muted" id="found" role="status"></p>
+    </div>
+    <div class="card scroll">
+      <table>
+        <thead><tr id="heads"></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <button id="more"></button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>A route counts once, however many map elements it is made of. Points on the map without a name are left out,
+    as the app does not show them, unless they are in a mapped crag. What stands on a border counts in each of
+    its countries, but once in the world.</p>
+  <p>Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under
+    the <a href="https://opendatacommons.org/licenses/odbl/">Open Database License</a>.
+    Something missing or wrong? <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>.</p>
+  <p>Made for <a href="https://github.com/xyz-relativity/ClimbTheWorld-Android">ClimbTheWorld</a>, a rock climbing
+    app for Android.</p>
+</footer>
+<div id="tip" role="status" hidden></div>
+
+<script type="application/json" id="stats">
+{{STATS}}
+</script>
+<script>
+"use strict";
+const stats = JSON.parse(document.getElementById("stats").textContent);
+const byId = id => document.getElementById(id);
+const format = new Intl.NumberFormat("en").format;
+const STYLE_NAMES = {sport: "Sport", trad: "Trad", multipitch: "Multi-pitch", toprope: "Top rope",
+  boulder: "Bouldering", ice: "Ice", mixed: "Mixed", deepwater: "Deep water solo"};
+const COLUMNS = [["name", "Country"], ["routes", "Routes"], ["crags", "Crags"], ["areas", "Areas"],
+  ["artificial", "Gyms and walls"], ["gradedShare", "With a grade"]];
+const FIRST_ROWS = 20;
+
+const state = {country: null, scale: 0, query: "", sort: "routes", descending: true, all: false};
+for (const country of stats.countries) {
+  country.gradedShare = country.routes ? country.graded / country.routes : -1;
+}
+
+// Text always goes in as text, never as HTML.
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name === "style") node.style.cssText = value;
+    else if (value !== false) node.setAttribute(name, value === true ? "" : value);
+  }
+  node.append(...children);
+  return node;
+}
+
+const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+// The country names of the app, some of them shortened, are found by their usual names too.
+const usualNames = new Intl.DisplayNames("en", {type: "region"});
+for (const country of stats.countries) country.search = plain(`${country.name}\n${usualNames.of(country.code)}`);
+const flag = code => String.fromCodePoint(...[...code].map(letter => 0x1F1A5 + letter.charCodeAt(0)));
+
+function percent(part, whole) {
+  if (!whole) return "–";
+  const share = 100 * part / whole;
+  if (share > 0 && share < 1) return "<1%";
+  // Never 100% while some are missing.
+  return (share < 100 ? Math.min(99, Math.round(share)) : 100) + "%";
+}
+
+/* The grades of the scale, easiest first, each with its routes. A row of the grade table where the
+   scale has no grade of its own goes with the grade before it, as in the app. */
+function gradeBins(place) {
+  const bins = [];
+  let before = 0;
+  stats.scales[state.scale].grades.forEach((grade, row) => {
+    if (grade) {
+      bins.push({grade, routes: before});
+      before = 0;
+    }
+    if (bins.length) bins[bins.length - 1].routes += place.grades[row];
+    else before += place.grades[row];
+  });
+  return bins;
+}
+
+function axisStep(top) {
+  const power = 10 ** Math.floor(Math.log10(Math.max(top, 1) / 4));
+  return Math.max(1, [1, 2, 2.5, 5, 10].map(factor => factor * power)
+    .find(step => step * 4 >= top && Number.isInteger(step) || step >= 10 * power) || 1);
+}
+
+function showTip(target, value, label) {
+  const tip = byId("tip");
+  tip.replaceChildren(el("b", {}, value), " " + label);
+  tip.hidden = false;
+  const at = target.getBoundingClientRect();
+  const left = at.left + at.width / 2 - tip.offsetWidth / 2;
+  tip.style.left = Math.max(8, Math.min(left, document.documentElement.clientWidth - tip.offsetWidth - 8)) + "px";
+  tip.style.top = Math.max(8, at.top - tip.offsetHeight - 6) + "px";
+}
+
+let activeColumn = -1;
+function activate(index) {
+  const columns = byId("plot").querySelectorAll(".column");
+  columns.forEach((column, at) => column.classList.toggle("on", at === index));
+  activeColumn = index;
+  if (index < 0 || !columns[index]) {
+    byId("tip").hidden = true;
+    return;
+  }
+  const {routes, grade} = columns[index].bin;
+  showTip(columns[index].querySelector("i"), format(routes), (routes === 1 ? "route" : "routes") + " of grade " + grade);
+}
+
+function drawGrades(place) {
+  const bins = gradeBins(place);
+  const most = Math.max(...bins.map(bin => bin.routes));
+  const step = axisStep(most);
+  const top = Math.max(step, Math.ceil(most / step) * step);
+  const plot = byId("plot");
+  const grid = `grid-template-columns: repeat(${bins.length}, minmax(0, 1fr))`;
+  // Room above the highest column for its number.
+  const height = value => `${value / top * 91}%`;
+
+  const columns = el("div", {class: "columns", style: grid});
+  let labeled = false;
+  bins.forEach((bin, index) => {
+    const column = el("div", {class: "column", onpointerenter: () => activate(index)});
+    if (bin.routes === most && most > 0 && !labeled) {
+      column.append(el("b", {}, format(most)));
+      labeled = true;
+    }
+    column.append(el("i", {style: `height: ${height(bin.routes)}; min-height: ${bin.routes ? 2 : 0}px`}));
+    column.bin = bin;
+    columns.append(column);
+  });
+  const lines = [];
+  for (let value = 0; value <= top; value += step) {
+    lines.push(el("div", {class: "line", style: `top: calc(220px - ${value / top * 91 * 2.2}px)`},
+      el("span", {}, format(value))));
+  }
+  const labels = el("div", {class: "labels", style: grid, "aria-hidden": "true"});
+  // As many of the names as fit side by side.
+  const longest = Math.max(...bins.map(bin => bin.grade.length)) * 7 + 8;
+  const every = Math.max(1, Math.ceil(longest / ((plot.clientWidth - 46) / bins.length)));
+  bins.forEach((bin, index) => labels.append(el("span", {}, index % every ? "" : bin.grade)));
+  plot.replaceChildren(...lines, columns, labels);
+  activate(-1);
+
+  byId("graded").textContent = place.routes
+    ? `${format(place.graded)} of ${format(place.routes)} routes have a grade. The easiest are on the left.`
+    : "No routes mapped here";
+  byId("gradeTable").lastElementChild.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Grade"), el("th", {scope: "col"}, "Routes"))),
+    el("tbody", {}, ...bins.map(bin => el("tr", {}, el("th", {scope: "row"}, bin.grade), el("td", {}, format(bin.routes)))))));
+}
+
+function drawStyles(place) {
+  const styles = stats.styles.map((style, index) => ({name: STYLE_NAMES[style] || style, routes: place.styles[index]}))
+    .sort((left, right) => right.routes - left.routes);
+  styles.push({name: "Not mapped", routes: place.routes - place.styled, rest: true});
+  const most = Math.max(1, ...styles.map(style => style.routes));
+  byId("styles").replaceChildren(...styles.flatMap(style => [
+    el("dt", {}, style.name),
+    el("dd", {class: style.rest ? "rest" : ""},
+      el("i", {style: `width: ${style.routes / most * 78}%; min-width: ${style.routes ? 2 : 0}px`}), format(style.routes))]));
+}
+
+function drawDetails(place) {
+  const details = [["Grade", place.graded], ["Style", place.styled],
+    ...stats.details.map((name, index) => [name, place.details[index]])];
+  byId("details").replaceChildren(...details.flatMap(([name, routes]) => [
+    el("dt", {}, name),
+    el("dd", {}, el("span", {class: "track"}, el("i", {style: `width: ${place.routes ? 100 * routes / place.routes : 0}%`})),
+      el("span", {class: "share"}, percent(routes, place.routes)))]));
+}
+
+function drawPlace() {
+  const country = state.country;
+  const place = country || stats.world;
+  byId("country").value = country ? country.code : "";
+  byId("place").replaceChildren(...(country
+    ? [el("span", {"aria-hidden": "true"}, flag(country.code) + " "), country.name] : ["Whole world"]));
+  const tile = (name, value, extra, hero) => el("div", {class: hero ? "card hero" : "card"},
+    el("dt", {}, name), el("dd", {}, format(value)), ...(hero ? [el("dd", {class: "extra muted"}, extra)] : []));
+  byId("tiles").replaceChildren(
+    tile("Routes", place.routes, country ? `${percent(place.routes, stats.world.routes)} of the routes in the world`
+      : `${stats.countries.length} of ${stats.allCountries} countries have some climbing mapped`, true),
+    tile("Crags", place.crags), tile("Areas", place.areas), tile("Gyms and walls", place.artificial));
+  drawGrades(place);
+  drawStyles(place);
+  drawDetails(place);
+}
+
+function drawTable() {
+  const query = plain(state.query.trim());
+  const found = stats.countries.filter(country => country.search.includes(query) || plain(country.code) === query);
+  const sign = state.descending ? -1 : 1;
+  found.sort((left, right) => (state.sort === "name" ? sign * left.name.localeCompare(right.name, "en")
+    : sign * (left[state.sort] - right[state.sort])) || left.name.localeCompare(right.name, "en"));
+  const shown = state.all || query ? found : found.slice(0, FIRST_ROWS);
+  const most = Math.max(...stats.countries.map(country => country.routes));
+
+  byId("heads").replaceChildren(...COLUMNS.flatMap(([key, name]) => {
+    const sorted = state.sort === key ? (state.descending ? "descending" : "ascending") : "none";
+    const head = el("th", {scope: "col", "aria-sort": sorted}, el("button", {type: "button", onclick: () => {
+      state.descending = state.sort === key ? !state.descending : key !== "name";
+      state.sort = key;
+      drawTable();
+      byId("heads").children[[...byId("heads").children].findIndex(cell => cell.textContent === name)].firstChild.focus();
+    }}, name));
+    return key === "routes" ? [head, el("th", {class: "meter", "aria-hidden": "true"})] : [head];
+  }));
+  byId("rows").replaceChildren(...shown.map(country => el("tr", {class: country === state.country ? "chosen" : ""},
+    el("th", {scope: "row"}, el("span", {class: "flag", "aria-hidden": "true"}, flag(country.code)),
+      el("button", {type: "button", onclick: () => choose(country.code, true)}, country.name)),
+    el("td", {}, format(country.routes)),
+    el("td", {class: "meter", "aria-hidden": "true"}, el("i", {style: `width: ${100 * country.routes / most}%`})),
+    el("td", {}, format(country.crags)), el("td", {}, format(country.areas)), el("td", {}, format(country.artificial)),
+    el("td", {}, percent(country.graded, country.routes)))));
+  byId("found").textContent = !query ? "" : found.length
+    ? `${found.length} of ${stats.countries.length} countries` : `No climbing mapped in a country named “${state.query.trim()}”`;
+  byId("more").hidden = shown.length === found.length;
+  byId("more").textContent = `Show all ${found.length} countries`;
+}
+
+function choose(code, scroll) {
+  // Kept in the address, so that a country can be linked to; hashchange draws it.
+  const hash = code ? "#" + code : "#world";
+  if (location.hash === hash) read();
+  else location.hash = hash;
+  if (scroll) {
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelector(".controls").scrollIntoView({behavior: calm ? "auto" : "smooth"});
+    byId("country").focus({preventScroll: true});
+  }
+}
+
+function read() {
+  const code = location.hash.slice(1).toUpperCase();
+  state.country = stats.countries.find(country => country.code === code) || null;
+  drawPlace();
+  drawTable();
+}
+
+byId("time").textContent = new Date(stats.timestamp).toLocaleString("en-GB",
+  {dateStyle: "long", timeStyle: "short", timeZone: "UTC"}) + " UTC";
+byId("time").dateTime = stats.timestamp;
+byId("download").href = stats.file;
+byId("size").textContent = `${(stats.size / 1e6).toFixed(1)} MB`;
+byId("country").append(el("option", {value: ""}, "Whole world"),
+  ...[...stats.countries].sort((left, right) => left.name.localeCompare(right.name, "en"))
+    .map(country => el("option", {value: country.code}, country.name)));
+byId("scale").append(...stats.scales.map((scale, index) => el("option", {value: index}, scale.name)));
+
+byId("country").addEventListener("change", event => choose(event.target.value));
+byId("scale").addEventListener("change", event => {
+  state.scale = Number(event.target.value);
+  drawPlace();
+});
+byId("query").addEventListener("input", event => {
+  state.query = event.target.value;
+  drawTable();
+});
+byId("more").addEventListener("click", () => {
+  state.all = true;
+  drawTable();
+});
+const plot = byId("plot");
+plot.addEventListener("pointerleave", () => activate(-1));
+plot.addEventListener("blur", () => activate(-1));
+plot.addEventListener("keydown", event => {
+  const count = plot.querySelectorAll(".column").length;
+  const next = {ArrowRight: activeColumn + 1, ArrowLeft: activeColumn < 0 ? count - 1 : activeColumn - 1,
+    Home: 0, End: count - 1}[event.key];
+  if (event.key === "Escape") activate(-1);
+  if (next === undefined) return;
+  event.preventDefault();
+  activate(Math.max(0, Math.min(count - 1, next)));
+});
+addEventListener("scroll", () => activate(-1), {passive: true});
+addEventListener("hashchange", read);
+let width = 0;
+new ResizeObserver(() => {
+  if (plot.clientWidth === width) return;
+  width = plot.clientWidth;
+  drawGrades(state.country || stats.world);
+}).observe(plot);
+read();
+</script>
+</body>
+</html>

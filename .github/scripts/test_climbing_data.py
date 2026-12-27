@@ -10,6 +10,8 @@ from unittest import mock
 
 import climbing_data
 
+APP = pathlib.Path(__file__).parents[2] / "app/src/main"
+
 
 def node(osm_id, lat, lon, **tags):
     return {"id": osm_id, "lat": lat, "lon": lon, "tags": tags}
@@ -66,6 +68,10 @@ class ElementsTest(unittest.TestCase):
         self.assertEqual({"type": "node", "id": 11, "lat": 2, "lon": 2, "countries": ["FR", "IT"]},
                          elements["node", 11])
         self.assertEqual({"natural": "peak"}, elements["node", 12]["tags"])
+
+    def test_tags_are_in_the_order_of_overpass(self):
+        elements, _ = build(nodes=[node(1, 1, 2, sport="climbing", name="A", climbing="crag")])
+        self.assertEqual(["climbing", "name", "sport"], list(elements["node", 1]["tags"]))
 
     def test_crags_are_in_the_countries_of_what_they_hold_at_any_depth(self):
         elements, _ = build(
@@ -157,7 +163,7 @@ class WriteTest(unittest.TestCase):
             files = []
             for name in ("a", "b"):
                 info = climbing_data.describe(list(elements.values()), "2026-12-27T00:00:00Z")
-                climbing_data.write(pathlib.Path(folder, name), list(elements.values()), info)
+                climbing_data.write(pathlib.Path(folder, name), list(elements.values()), info, APP)
                 files.append(pathlib.Path(folder, name, climbing_data.DATA_FILE).read_bytes())
                 written = json.loads(pathlib.Path(folder, name, climbing_data.INFO_FILE).read_text())
                 self.assertEqual(len(files[0]), written["size"])
