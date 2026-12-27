@@ -15,9 +15,10 @@ import org.maplibre.android.MapLibre;
 
 /**
  * Keeps MapLibre off the network while map tiles may not be downloaded: over mobile data, unless
- * the user allows it, see Globals.allowMapDownload. The maps then draw from MapLibre's cache
- * only, as the OSMDroid map did with setUseDataConnection. Otherwise MapLibre finds out about the
- * network itself.
+ * the user allows it, see Globals.allowMapDownload, and while the first map of the app opens,
+ * until MapLibre's cache has its size, see MapCacheLimit. The maps then draw from MapLibre's
+ * cache only, as the OSMDroid map did with setUseDataConnection. Otherwise MapLibre finds out
+ * about the network itself.
  * <p>
  * MapLibre's connection state is the same for every map of the app, so the maps shown share
  * this: it is set again whenever one shows, see {@link #onResume}, and as the network changes
@@ -79,6 +80,7 @@ final class MapDataConnection {
 	 * nothing it may not, should it load its style first.
 	 */
 	static void apply(Context context) {
-		MapLibre.setConnected(Globals.allowMapDownload(context) ? null : false);
+		MapLibre.setConnected(!MapCacheLimit.holdsDownloads() && Globals.allowMapDownload(context)
+				? null : false);
 	}
 }
