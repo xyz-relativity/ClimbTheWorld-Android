@@ -3,14 +3,18 @@ name: Extract climbing data
 # Writes the climbing data of the whole world to one file, see .github/scripts/climbing_data.py, and a
 # page with its figures by country, see .github/scripts/climbing_stats.py.
 # Every run keeps its files as the climbing-data artifact, which only people signed in to GitHub can
-# download, for a while. With publish ticked, they also go to GitHub Pages, for people to read and for
-# the app to download:
+# download, for a while. The weekly run, and one started by hand with publish ticked, also put them on
+# GitHub Pages, for people to read and for the app to download:
 #   https://<owner>.github.io/<repository>/   (the page, index.html)
 #   https://<owner>.github.io/<repository>/climbing.json.gz
 #   https://<owner>.github.io/<repository>/climbing-info.json
 # That needs Settings > Pages > Source set to "GitHub Actions" once. Pages rather than a release, as
 # the updaters and stores that look for new versions of the app read its releases.
 on:
+  # Mondays, in UTC, off the full hour, when GitHub starts many and may skip some. GitHub stops the
+  # schedule after 60 days without a commit, until it is turned on again under Actions.
+  schedule:
+    - cron: '23 4 * * 1'
   workflow_dispatch:
     inputs:
       publish:
@@ -48,9 +52,9 @@ jobs:
         env:
           # Who is asking, which the servers require.
           AGENT: ClimbTheWorld-data/1.0 (+https://github.com/${{ github.repository }})
-          PUBLISHED: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           ACCEPT_LOSSES: ${{ inputs.accept_losses }}
         run: |
+          PUBLISHED="https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}"
           OPTIONS=()
           if [[ "$ACCEPT_LOSSES" == "true" ]]; then
             OPTIONS+=(--accept-losses)
@@ -71,14 +75,14 @@ jobs:
           retention-days: 14
 
       - name: Prepare the files for GitHub Pages
-        if: inputs.publish
+        if: github.event_name == 'schedule' || inputs.publish
         uses: actions/upload-pages-artifact@v5
         with:
           path: climbing-data
 
   publish:
     needs: extract
-    if: inputs.publish
+    if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-latest
 
     permissions:
