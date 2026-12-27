@@ -1,0 +1,92 @@
+name: Extract climbing data
+
+# Writes the climbing data of the whole world to one file, see .github/scripts/climbing_data.py.
+# Every run keeps its files as the climbing-data artifact, which only people signed in to GitHub can
+# download, for a while. With publish ticked, they also go to GitHub Pages, for the app to download:
+#   https://<owner>.github.io/<repository>/climbing.json.gz
+#   https://<owner>.github.io/<repository>/climbing-info.json
+# That needs Settings > Pages > Source set to "GitHub Actions" once. Pages rather than a release, as
+# the updaters and stores that look for new versions of the app read its releases.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the files on GitHub Pages'
+        type: boolean
+        default: false
+      accept_losses:
+        description: 'Go on even if much is missing since the published files'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One at a time, as the servers the data comes from ask for.
+concurrency:
+  group: climbing-data
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Test the script
+        run: python3 -m unittest discover -s .github/scripts
+
+      # Fails, which leaves the published files as they are, when a server does not answer or when
+      # much is missing since the published files.
+      - name: Extract
+        shell: bash
+        env:
+          # Who is asking, which the servers require.
+          AGENT: ClimbTheWorld-data/1.0 (+https://github.com/${{ github.repository }})
+          PUBLISHED: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          ACCEPT_LOSSES: ${{ inputs.accept_losses }}
+        run: |
+          OPTIONS=()
+          if [[ "$ACCEPT_LOSSES" == "true" ]]; then
+            OPTIONS+=(--accept-losses)
+          fi
+          python3 .github/scripts/climbing_data.py \
+            --out climbing-data \
+            --user-agent "$AGENT" \
+            --countries app/src/main/res/raw/country_bbox.csv \
+            --previous "$PUBLISHED/climbing-info.json" \
+            "${OPTIONS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: climbing-data
+          path: climbing-data
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare the files for GitHub Pages
+        if: inputs.publish
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: climbing-data
+
+  publish:
+    needs: extract
+    if: inputs.publish
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Publish on GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
