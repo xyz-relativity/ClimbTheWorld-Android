@@ -6,6 +6,8 @@ Rock climbing frontend for OpenStreetMap.
 
 * Install it with [Obtainium or ObtainX](#with-obtainium-or-obtainx) to get updates automatically,
   or download the APK from the [latest release](https://github.com/xyz-relativity/ClimbTheWorld-Android/releases/latest).
+* See the [climbing data](https://xyz-relativity.github.io/ClimbTheWorld-Android/) mapped in OpenStreetMap, with
+  statistics by country, or download it for the whole world. It is updated every week.
 * Support us on Patreon: https://www.patreon.com/climb_the_world?fan_landing=true
 
 ## Install
