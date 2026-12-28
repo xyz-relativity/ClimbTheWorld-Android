@@ -2,9 +2,9 @@ package com.climbtheworld.app.map.widget;
 
 /**
  * The sizes MapLibre's tile cache may take, which the slider of the settings steps through, see
- * Configs.ConfigKey.mapCacheSizeMb and MapCacheLimit. The cache keeps the map tiles and the
- * terrain seen, so the maps show them again without the internet. Once it is full, MapLibre
- * drops the tiles seen the longest ago.
+ * Configs.ConfigKey.mapCacheSizeMb and MapLibreMapWidget.applyCacheSize. The cache keeps the map
+ * tiles and the terrain seen, so the maps show them again without the internet. Once it is full,
+ * MapLibre drops the tiles seen the longest ago.
  */
 public final class MapCacheSize {
 	public static final int MB_PER_GB = 1024;

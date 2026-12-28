@@ -102,6 +102,7 @@ import com.climbtheworld.app.utils.constants.Constants;
 import com.climbtheworld.app.utils.views.dialogs.ClusterDialogBuilder;
 import com.climbtheworld.app.utils.views.dialogs.NodeDialogBuilder;
 
+import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.camera.CameraUpdate;
 import org.maplibre.android.camera.CameraUpdateFactory;
@@ -113,6 +114,7 @@ import org.maplibre.android.gestures.RotateGestureDetector;
 import org.maplibre.android.maps.MapLibreMap;
 import org.maplibre.android.maps.MapView;
 import org.maplibre.android.maps.Style;
+import org.maplibre.android.offline.OfflineManager;
 import org.maplibre.android.style.expressions.Expression;
 import org.maplibre.android.style.layers.BackgroundLayer;
 import org.maplibre.android.style.layers.ColorReliefLayer;
@@ -252,6 +254,8 @@ public class MapLibreMapWidget {
 	// How far the view zooms in past the zoom its data was loaded at before the data is loaded
 	// again, for the smaller view: see isZoomedInPastLoad.
 	static final double RELOAD_ZOOM_IN_LEVELS = 2;
+	// The size MapLibre's tile cache was last given, in megabytes, see applyCacheSize.
+	private static int appliedCacheSizeMb;
 	private static final Map<Profile, SessionState> sessionStates = new EnumMap<>(Profile.class);
 	private final AppCompatActivity parent;
 	// The map and its buttons. Buttons are only looked up in it, as an activity may have more
@@ -265,6 +269,7 @@ public class MapLibreMapWidget {
 	private final Configs.ConfigKey tiltKey;
 	private final MapView mapView;
 	private final View loadingIndicator;
+	private final MapLoadingMessage loadingMessage;
 	private final ClimbingGeometryBuilder climbingGeometryBuilder = new ClimbingGeometryBuilder();
 	private final Map<Long, DisplayableGeoNode> visiblePois = new ConcurrentHashMap<>();
 	private final Map<Long, DisplayableGeoNode> renderedPois = new HashMap<>();
@@ -442,13 +447,15 @@ public class MapLibreMapWidget {
 		this.tiltKey = profile.tiltKey;
 		this.mapView = container.findViewById(R.id.openMapView);
 		this.loadingIndicator = container.findViewById(R.id.mapLoadingIndicator);
+		this.loadingMessage = new MapLoadingMessage(mapView);
 		this.observerLocation = new MapCoordinate(Globals.virtualCamera.decimalLatitude,
 				Globals.virtualCamera.decimalLongitude, Globals.virtualCamera.elevationMeters);
 		this.tapLocation = observerLocation;
 
-		MapCacheLimit.onMapCreated(parent);
+		applyCacheSize(parent);
 		MapDataConnection.apply(parent);
 		mapView.onCreate(savedInstanceState);
+		loadingMessage.showSoon();
 		configureControls(container);
 		mapView.getMapAsync(this::onMapReady);
 		DownloadService.addListener(downloads);
@@ -474,12 +481,28 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Gives MapLibre's tile cache, which all the maps share, the size of the settings,
-	 * Configs.ConfigKey.mapCacheSizeMb, as the user leaves the settings after changing it: a
-	 * smaller size drops the tiles seen the longest ago at once. The first map of the app sets
-	 * it once it has opened, see MapCacheLimit. Only to be used from the main thread.
+	 * Configs.ConfigKey.mapCacheSizeMb: as the first map opens, and as the user leaves the
+	 * settings after changing it. A smaller size drops the tiles seen the longest ago at once.
+	 * Only to be used from the main thread.
+	 * <p>
+	 * MapLibre only keeps the size while the app runs, so it is told each time the app starts.
+	 * The first time, it works out how much the cache holds by reading the whole cache file
+	 * (maplibre-native 13.8, OfflineDatabase::initAmbientCacheSize), seconds for a full one, on
+	 * the one thread that also reads the style and the tiles from the cache: the first map
+	 * stays blank meanwhile, and says it is loading, see MapLoadingMessage. Telling MapLibre
+	 * only once that map had opened was tried: what the user asked for by then, as on zooming
+	 * out at once, waited instead, a map with parts missing that looked broken.
 	 */
-	public static void applyCacheSize(Context context) {
-		MapCacheLimit.apply(context);
+	public static synchronized void applyCacheSize(Context context) {
+		int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
+		if (sizeMb == appliedCacheSizeMb) {
+			return;
+		}
+		Context application = context.getApplicationContext();
+		MapLibre.getInstance(application);
+		OfflineManager.getInstance(application)
+				.setMaximumAmbientCacheSize(MapCacheSize.bytes(sizeMb), null);
+		appliedCacheSizeMb = sizeMb;
 	}
 
 	private static LatLng toLatLng(MapCoordinate coordinate) {
@@ -806,10 +829,12 @@ public class MapLibreMapWidget {
 		loadedStyleId = style.getId();
 		map.setMinZoomPreference(style.hasTerrainShading() ? TerrainShading.MAP_MIN_ZOOM
 				: MapLibreConstants.MINIMUM_ZOOM);
+		loadingMessage.showSoon();
 		map.setStyle(style.getStyleUrl(), loadedStyle -> {
 			if (destroyed) {
 				return;
 			}
+			loadingMessage.hide();
 			styleLoaded = true;
 			registeredPoiImages.clear();
 			registeredHeadingAccuracyImages.clear();
@@ -854,7 +879,6 @@ public class MapLibreMapWidget {
 			renderMarkers();
 			invalidateData();
 			updateSlopeOverlay();
-			MapCacheLimit.onStyleLoaded();
 		});
 	}
 
@@ -3109,6 +3133,7 @@ public class MapLibreMapWidget {
 			slopeOverlay.onDestroy();
 		}
 		destroyed = true;
+		loadingMessage.hide();
 		map = null;
 		styleLoaded = false;
 		if (updateTask != null) {

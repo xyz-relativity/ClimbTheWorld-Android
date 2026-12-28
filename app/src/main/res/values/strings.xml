@@ -403,6 +403,7 @@
     <string name="change_moved">Moved</string>
     <string name="change_members">Members changed</string>
     <string name="loading_message">Loading, please wait…</string>
+    <string name="map_loading">Loading the map…</string>
     <string name="download_manager_local">Local Storage</string>
 
     <!-- Data Manager -->

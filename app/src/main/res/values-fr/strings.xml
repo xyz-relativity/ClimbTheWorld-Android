@@ -399,6 +399,7 @@
     <string name="change_moved">Déplacé</string>
     <string name="change_members">Membres modifiés</string>
     <string name="loading_message">Chargement, veuillez patienter…</string>
+    <string name="map_loading">Chargement de la carte…</string>
     <string name="download_manager_local">Stockage local</string>
 
     <!-- Data Manager -->
