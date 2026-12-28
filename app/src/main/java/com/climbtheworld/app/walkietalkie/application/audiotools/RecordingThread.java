@@ -8,7 +8,7 @@ import android.util.Log;
 
 import needle.CancelableTask;
 
-@SuppressLint("MissingPermission") //permission checked at WalkieTalkieActivity activity startup
+@SuppressLint("MissingPermission") //permission checked by WalkietalkieBackgroundService
 public class RecordingThread extends CancelableTask {
 	private static final String TAG = RecordingThread.class.getSimpleName();
 	// Listeners encode on this thread; keep ~500 ms of slack so a codec start-up does not overrun.
@@ -27,15 +27,11 @@ public class RecordingThread extends CancelableTask {
 	// longest: the audio server takes seconds to come back.
 	private static final long RESTART_PAUSE_MS = 500;
 	private static final long RESTART_LONGEST_PAUSE_MS = 5000;
-	// Null between a recorder that died and the one made in its place.
+	// Null until the first one is made, and between one that died and the one made in its place.
 	private AudioRecord recorder;
 	private boolean recording;
 	private volatile IRecordingListener audioListener;
 	private AcousticEchoCanceler acousticEchoCanceler;
-
-	public RecordingThread() {
-		recorder = createRecorder();
-	}
 
 	private static AudioRecord createRecorder() {
 		return new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -65,7 +61,7 @@ public class RecordingThread extends CancelableTask {
 		short[] recordingBuffer = new short[IRecordingListener.AUDIO_FRAME_SIZE];
 
 		try {
-			if (!startRecorder()) {
+			if (!openRecorder()) {
 				return;
 			}
 
@@ -147,29 +143,41 @@ public class RecordingThread extends CancelableTask {
 	}
 
 	/**
-	 * Makes the recorder anew in place of one that died, trying until one records, see
-	 * RESTART_PAUSE_MS.
+	 * Makes the recorder anew in place of one that died, see openRecorder.
 	 *
 	 * @return false when the thread is to end instead: it was cancelled or interrupted
 	 */
 	private boolean restartRecorder() {
 		Log.w(TAG, "Restarting the audio recorder.");
 		closeRecorder();
-		int failedRestarts = 0;
+		if (!openRecorder()) {
+			return false;
+		}
+		Log.i(TAG, "Audio recorder restarted.");
+		return true;
+	}
+
+	/**
+	 * Makes a recorder and starts it, trying until one records, see RESTART_PAUSE_MS: the first
+	 * one can fail as any other.
+	 *
+	 * @return false when the thread is to end instead: it was cancelled or interrupted
+	 */
+	private boolean openRecorder() {
+		int failedStarts = 0;
 		while (!isCanceled()) {
 			try {
 				recorder = createRecorder();
 				if (startRecorder()) {
-					Log.i(TAG, "Audio recorder restarted.");
 					return true;
 				}
 			} catch (RuntimeException e) {
 				// As while the audio server is still away.
-				Log.w(TAG, "Audio recorder could not be restarted.", e);
+				Log.w(TAG, "Audio recorder could not be started.", e);
 			}
 			closeRecorder();
-			failedRestarts++;
-			if (!pause(restartPauseMs(failedRestarts))) {
+			failedStarts++;
+			if (!pause(restartPauseMs(failedStarts))) {
 				return false;
 			}
 		}

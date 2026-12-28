@@ -1,6 +1,5 @@
 package com.climbtheworld.app.walkietalkie.transport.wifi.aware;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -16,9 +15,6 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.widget.Toast;
-
-import androidx.core.content.ContextCompat;
 
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.configs.Configs;
@@ -26,6 +22,7 @@ import com.climbtheworld.app.utils.views.dialogs.DialogBuilder;
 import com.climbtheworld.app.walkietalkie.ClientType;
 import com.climbtheworld.app.walkietalkie.ITransportEvents;
 import com.climbtheworld.app.walkietalkie.ITransportLayer;
+import com.climbtheworld.app.walkietalkie.WalkieTalkiePermissions;
 
 public class WifiAwareTransport implements ITransportLayer {
 	private static final String TAG = WifiAwareTransport.class.getSimpleName();
@@ -56,6 +53,8 @@ public class WifiAwareTransport implements ITransportLayer {
 	private HandlerThread awareThread;
 	private Handler backgroundHandler;
 	private PubSubManager pubSubManager;
+	// Whether the start was given up for want of the permission, see retryWithPermissions.
+	private boolean permissionMissing;
 	private boolean receiverRegistered;
 	private boolean attachInProgress;
 	private boolean restartScheduled;
@@ -78,25 +77,25 @@ public class WifiAwareTransport implements ITransportLayer {
 		initWifiAware();
 	}
 
+	/** Whether this phone can connect to others at all, whatever the permissions. */
+	public static boolean isSupported(Context context) {
+		// The data path needs WifiAwareNetworkSpecifier.Builder#setPmk, which is API 30+.
+		return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+				&& context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE);
+	}
+
 	@SuppressLint("UnspecifiedRegisterReceiverFlag")
 	private void initWifiAware() {
-		// The data path needs WifiAwareNetworkSpecifier.Builder#setPmk, which is API 30+.
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
-				|| !context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) {
+		// The screen tells the user, and does not start the walkie-talkie then.
+		if (!isSupported(context)) {
 			Log.e(TAG, "Wi-Fi Aware is not supported on this device.");
-			Toast.makeText(context, R.string.wifi_aware_not_supported,
-					Toast.LENGTH_SHORT).show();
 			return;
 		}
 
-		// Publish and subscribe throw a SecurityException without this permission.
-		String awarePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-				? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
-		if (ContextCompat.checkSelfPermission(context, awarePermission)
-				!= PackageManager.PERMISSION_GRANTED) {
-			Log.e(TAG, "Wi-Fi Aware is missing the " + awarePermission + " permission.");
-			Toast.makeText(context, R.string.walkie_talkie_nearby_devices_needed,
-					Toast.LENGTH_LONG).show();
+		// The screen tells the user, for as long as it is missing.
+		permissionMissing = !WalkieTalkiePermissions.canUseWifiAware(context);
+		if (permissionMissing) {
+			Log.e(TAG, "Wi-Fi Aware is missing its permission.");
 			return;
 		}
 
@@ -352,6 +351,15 @@ public class WifiAwareTransport implements ITransportLayer {
 				manager.setCallsign(callsign);
 			}
 		}
+	}
+
+	@Override
+	public void retryWithPermissions() {
+		lifecycleHandler.post(() -> {
+			if (!destroyed && permissionMissing) {
+				initWifiAware();
+			}
+		});
 	}
 
 	@Override

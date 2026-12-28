@@ -42,7 +42,6 @@ public class PubSubManager {
 	private static final String TAG = PubSubManager.class.getSimpleName();
 	private static final int UDP_PORT = 30183;
 	private static final int MAX_BUFFER_SIZE = 256;
-	private static final long PEER_RECOVERY_DELAY_MS = 1_000;
 	private final Handler backgroundHandler;
 	private final UUID instanceUUID;
 	private final WifiAwareSession awareSession;
@@ -59,7 +58,7 @@ public class PubSubManager {
 	private final Map<PeerHandle, DatagramSocket> peerSendSockets = new ConcurrentHashMap<>();
 	private final Map<PeerHandle, InetAddress> peerIPv6Addresses = new ConcurrentHashMap<>();
 	private final PeerRegistry<PeerHandle> peerRegistry = new PeerRegistry<>();
-	private final Map<PeerHandle, Runnable> peerRecoveryTasks = new ConcurrentHashMap<>();
+	private final PeerReconnector<PeerHandle> peerReconnector;
 	private DatagramSocket udpReceiveSocket;
 	private Publisher publisher;
 	private Subscriber subscriber;
@@ -85,6 +84,8 @@ public class PubSubManager {
 
 		this.instanceUUID = computeInstanceUUID(context, channel);
 		this.rangingManager = new RangingManager(context);
+		this.peerReconnector = new PeerReconnector<>(new HandlerRetryScheduler(backgroundHandler),
+				this::askForDataPath);
 
 		this.connectivityManager =
 				(ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -186,7 +187,7 @@ public class PubSubManager {
 
 	public void onDestroy() {
 		destroyed = true;
-		cancelAllPeerRecoveries();
+		peerReconnector.close();
 		teardownAllChannels();
 		stopHeartbeat();
 		for (PubSubID peer : peerRegistry.clear()) {
@@ -346,7 +347,7 @@ public class PubSubManager {
 	private void applyRegistryChange(PeerRegistry.Change<PeerHandle> change) {
 		for (PeerHandle staleHandle : change.staleHandles) {
 			Log.d(TAG, "Dropping stale peer handle: " + staleHandle);
-			cancelPeerRecovery(staleHandle);
+			peerReconnector.stop(staleHandle);
 			teardownSinglePeerChannel(staleHandle);
 			publisher.forgetPeer(staleHandle);
 			subscriber.forgetPeer(staleHandle);
@@ -416,7 +417,6 @@ public class PubSubManager {
 							return;
 						}
 
-						cancelPeerRecovery(peerHandle);
 						Log.d(TAG, "Network available. Is Publisher:" + isPublisher);
 						// Only the sockets to the peer go through its network, see
 						// setupUdpSocketsForPeer. The whole app is not bound to it: the network
@@ -522,44 +522,29 @@ public class PubSubManager {
 		if (isPublisher || destroyed) {
 			return;
 		}
-		schedulePeerRecovery(peerHandle);
+		peerReconnector.onPathFailed(peerHandle);
 	}
 
-	private void schedulePeerRecovery(PeerHandle peerHandle) {
-		Runnable retryTask = new Runnable() {
-			@Override
-			public void run() {
-				if (!peerRecoveryTasks.remove(peerHandle, this) || destroyed) {
-					return;
-				}
-				if (!subscriber.retryConnection(peerHandle)) {
-					Log.d(TAG, "Peer is no longer discoverable; waiting for rediscovery");
-				}
+	/**
+	 * Asks the peer again for the data path this device initiates to it, for as long as the peer
+	 * is known and has none. It is asked even while a path is requested here: the peer may have
+	 * given up its side of it, and otherwise only repeats that it is ready.
+	 *
+	 * @return whether to ask again later
+	 */
+	private boolean askForDataPath(PeerHandle peerHandle) {
+		// Waits for a setup of the peer's sockets under way, as it may still fail.
+		synchronized (this) {
+			if (destroyed || peerSendSockets.containsKey(peerHandle)) {
+				return false;
 			}
-		};
-
-		Runnable previousTask = peerRecoveryTasks.put(peerHandle, retryTask);
-		if (previousTask != null) {
-			backgroundHandler.removeCallbacks(previousTask);
 		}
-		if (!backgroundHandler.postDelayed(retryTask, PEER_RECOVERY_DELAY_MS)) {
-			peerRecoveryTasks.remove(peerHandle, retryTask);
-			Log.e(TAG, "Unable to schedule peer data-path recovery");
-		}
+		return subscriber.retryConnection(peerHandle);
 	}
 
-	private void cancelPeerRecovery(PeerHandle peerHandle) {
-		Runnable retryTask = peerRecoveryTasks.remove(peerHandle);
-		if (retryTask != null) {
-			backgroundHandler.removeCallbacks(retryTask);
-		}
-	}
-
-	private void cancelAllPeerRecoveries() {
-		for (Runnable retryTask : peerRecoveryTasks.values()) {
-			backgroundHandler.removeCallbacks(retryTask);
-		}
-		peerRecoveryTasks.clear();
+	/** The subscriber found the peer and asked it for a data path, see PeerReconnector. */
+	void onDataPathAsked(PeerHandle peerHandle) {
+		peerReconnector.onAsked(peerHandle);
 	}
 
 	private void setupUdpSocketsForPeer(PeerHandle peerHandle, Network network) {
@@ -589,7 +574,10 @@ public class PubSubManager {
 						network.bindSocket(udpReceiveSocket);
 						startReceiverEngine();
 					}
+					peerReconnector.stop(peerHandle);
 				} catch (Exception e) {
+					// Another path is still asked for: by this side, whose asks only stop once the
+					// sockets are there, or by the peer, which loses the path given up here.
 					Log.e(TAG, "Error initializing socket allocations for client handle", e);
 					teardownSinglePeerChannel(peerHandle);
 				}

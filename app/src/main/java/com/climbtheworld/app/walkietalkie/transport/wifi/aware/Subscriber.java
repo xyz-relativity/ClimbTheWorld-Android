@@ -78,6 +78,9 @@ public class Subscriber {
 				publishers.put(peerHandle, publisher);
 
 				sendCallsign(peerHandle);
+				if (isInitiatorTo(publisher)) {
+					manager.onDataPathAsked(peerHandle);
+				}
 			}
 
 			@Override
@@ -129,7 +132,7 @@ public class Subscriber {
 		if (publisher == null) {
 			return;
 		}
-		if (!PeerConnectionElection.localInitiates(manager.getInstaceUUID(), publisher.uuid)) {
+		if (!isInitiatorTo(publisher)) {
 			Log.d(TAG, "Peer elected to initiate the data path: " + publisher.uuid);
 			return;
 		}
@@ -146,15 +149,21 @@ public class Subscriber {
 						manager.getInstaceUUID().toString(), manager.getCallsign()));
 	}
 
+	private boolean isInitiatorTo(PubSubID publisher) {
+		return PeerConnectionElection.localInitiates(manager.getInstaceUUID(), publisher.uuid);
+	}
+
+	/**
+	 * Asks the peer again for a data path.
+	 *
+	 * @return false when there is no one to ask: the peer is gone, or is the one that asks
+	 */
 	boolean retryConnection(PeerHandle peerHandle) {
 		PubSubID publisher = publishers.get(peerHandle);
-		if (publisher == null ||
-				!PeerConnectionElection.localInitiates(manager.getInstaceUUID(), publisher.uuid)) {
+		if (publisher == null || !isInitiatorTo(publisher)) {
 			return false;
 		}
 
-		manager.onSubscriberPublisherChanged(peerHandle, publisher,
-				ObservableHashMap.MapEvent.UPDATED);
 		sendCallsign(peerHandle);
 		return true;
 	}

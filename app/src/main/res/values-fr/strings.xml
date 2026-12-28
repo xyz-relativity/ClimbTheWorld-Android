@@ -504,11 +504,15 @@
     <string name="callsign_description">Nom utilisé pour les connexions du talkie-walkie.</string>
     <string name="walkie_talkie_audio_permission_rational">Le talkie-walkie a besoin d’accéder au micro de l’appareil pour pouvoir envoyer du son aux autres.</string>
     <string name="walkie_talkie_bluetooth_permission_rational">Le talkie-walkie peut lire et enregistrer le son via un casque Bluetooth.</string>
-    <string name="walkie_talkie_nearby_devices_needed">Le talkie-walkie a besoin de l’autorisation de trouver les appareils à proximité et de communiquer avec eux (Appareils à proximité, ou Position sur Android 12 et versions antérieures).</string>
+    <string name="walkie_talkie_missing_permissions">Autorisations manquantes</string>
+    <string name="walkie_talkie_missing_nearby_devices">Appareils à proximité : sans cette autorisation, le talkie-walkie ne peut pas trouver vos partenaires.</string>
+    <string name="walkie_talkie_missing_location">Position exacte : sans cette autorisation, le talkie-walkie ne peut pas trouver vos partenaires.</string>
+    <string name="walkie_talkie_missing_microphone">Micro : sans cette autorisation, vos partenaires ne peuvent pas vous entendre.</string>
+    <string name="open_app_settings">Ouvrir les paramètres de l’application</string>
     <string name="walkie_talkie_notification">Service de talkie-walkie.</string>
     <string name="walkie_talkie_notification_channel">Talkie-walkie</string>
     <string name="walkie_talkie_notification_rational">Permet les communications par talkie-walkie lorsque l’écran de l’appareil est éteint.</string>
-    <string name="wifi_aware_not_supported">Wi-Fi Aware n’est pas pris en charge par cet appareil.</string>
+    <string name="wifi_aware_not_supported">Le talkie-walkie ne fonctionne pas sur ce téléphone : il lui faut Wi-Fi Aware et Android 11 ou une version ultérieure.</string>
     <string name="wifi_aware_attach_failed">Impossible de se connecter au service Wi-Fi Aware.</string>
     <string name="wifi_aware_channel_refused">Impossible de démarrer le talkie-walkie sur ce canal. Essayez un autre nom de canal.</string>
     <string name="searching_for_buddies">Recherche de partenaires…</string>

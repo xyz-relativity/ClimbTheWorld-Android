@@ -26,6 +26,7 @@ import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.utils.constants.Constants;
 import com.climbtheworld.app.walkietalkie.ITransportEvents;
 import com.climbtheworld.app.walkietalkie.ITransportLayer;
+import com.climbtheworld.app.walkietalkie.WalkieTalkiePermissions;
 import com.climbtheworld.app.walkietalkie.application.audiotools.IRecordingListener;
 import com.climbtheworld.app.walkietalkie.application.audiotools.PlaybackThread;
 import com.climbtheworld.app.walkietalkie.application.audiotools.RecordingThread;
@@ -48,7 +49,11 @@ public class WalkietalkieBackgroundService extends Service {
 	private final Map<UUID, PlaybackThread> playbackThreads = new ConcurrentHashMap<>();
 	// Read by the audio thread as it sends, see sendData, while the service may be ending.
 	private final List<ITransportLayer> transportLayers = new CopyOnWriteArrayList<>();
+	// Null without the permission to record, see startRecorder.
 	private RecordingThread recordingThread;
+	private Notification notification;
+	// The foreground service types last declared, see declareForegroundTypes.
+	private int foregroundTypes;
 	private Context parent;
 	private PowerManager.WakeLock wakeLock;
 	private Configs configs;
@@ -61,6 +66,8 @@ public class WalkietalkieBackgroundService extends Service {
 
 		if (intercomStarted) {
 			updateConfigs();
+			// The caller hands over its recording state next, as after a first start.
+			retryWithPermissions(null);
 			return;
 		}
 		intercomStarted = true;
@@ -69,11 +76,42 @@ public class WalkietalkieBackgroundService extends Service {
 		wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "app:intercom");
 		wakeLock.acquire();
 
-		recordingThread = new RecordingThread();
-		Constants.AUDIO_RECORDER_EXECUTOR.execute(recordingThread);
+		startRecorder();
 
 		initializeWifiAware(configs);
 		updateConfigs();
+	}
+
+	/**
+	 * Starts what was given up for want of a permission the user has granted since: granting one
+	 * in the system settings does not restart the app. What runs already is left as it is.
+	 *
+	 * @param recordingState the screen's state, for the recorder when it is only made now
+	 */
+	public synchronized void retryWithPermissions(WalkietalkieHandler recordingState) {
+		if (!intercomStarted) {
+			return;
+		}
+
+		// First, as Android only lets a service of the microphone type record in the background.
+		declareForegroundTypes();
+		if (recordingThread == null) {
+			startRecorder();
+			setRecordingState(recordingState);
+		}
+		for (ITransportLayer transport : transportLayers) {
+			transport.retryWithPermissions();
+		}
+	}
+
+	/** Makes the recorder, unless it is not allowed to record: it would try over and over. */
+	private void startRecorder() {
+		if (!WalkieTalkiePermissions.canRecord(this)) {
+			Log.w(TAG, "The recorder is missing the microphone permission.");
+			return;
+		}
+		recordingThread = new RecordingThread();
+		Constants.AUDIO_RECORDER_EXECUTOR.execute(recordingThread);
 	}
 
 	private void initializeWifiAware(Configs configs) {
@@ -150,12 +188,14 @@ public class WalkietalkieBackgroundService extends Service {
 	}
 
 	public void setRecordingState(WalkietalkieHandler activeState) {
-		if (recordingThread == null || activeState == null) {
+		if (activeState == null) {
 			return;
 		}
 
 		activeState.setPlaybackMonitor(this::getLastAudioPlayedMs);
-		recordingThread.setAudioListener((IRecordingListener) activeState);
+		if (recordingThread != null) {
+			recordingThread.setAudioListener((IRecordingListener) activeState);
+		}
 		activeState.setDataChannelListener(new WalkietalkieHandler.IDataEvent() {
 			@Override
 			public void onData(byte[] frame, int numberOfReadBytes) {
@@ -263,18 +303,26 @@ public class WalkietalkieBackgroundService extends Service {
 		PendingIntent openScreen = PendingIntent.getActivity(this, 0, screenIntent,
 				PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-		Notification notification = new NotificationCompat.Builder(this, channelId)
+		notification = new NotificationCompat.Builder(this, channelId)
 				.setContentTitle(getText(R.string.walkie_talkie_notification))
 				.setContentText(getText(R.string.walkie_talkie_notification_rational))
 				.setSmallIcon(R.drawable.ic_walkietalkie)
 				.setContentIntent(openScreen)
+				// It is posted again with each change of the types, which is no news to the user.
+				.setOnlyAlertOnce(true)
 				.build();
+		declareForegroundTypes();
+		parent = getApplicationContext();
+	}
 
+	/**
+	 * Makes this a foreground service of the types its permissions allow, unless it already is.
+	 */
+	private void declareForegroundTypes() {
 		// Without explicit types every manifest type is claimed, and starting a location or
 		// microphone service without its runtime permission throws on Android 14+.
 		int serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-		if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-				== PackageManager.PERMISSION_GRANTED) {
+		if (WalkieTalkiePermissions.canRecord(this)) {
 			serviceTypes |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
 		}
 		if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -283,8 +331,11 @@ public class WalkietalkieBackgroundService extends Service {
 				== PackageManager.PERMISSION_GRANTED) {
 			serviceTypes |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
 		}
+		if (serviceTypes == foregroundTypes) {
+			return;
+		}
 		ServiceCompat.startForeground(this, SERVICE_ID, notification, serviceTypes);
-		parent = getApplicationContext();
+		foregroundTypes = serviceTypes;
 	}
 
 	@Override

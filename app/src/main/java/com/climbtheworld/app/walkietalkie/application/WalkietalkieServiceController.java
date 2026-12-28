@@ -9,13 +9,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
-import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
 import com.climbtheworld.app.configs.Configs;
@@ -89,6 +89,21 @@ public class WalkietalkieServiceController {
 		}
 	};
 
+	// Android says here of every device that comes or goes, a headset on a cable included, on the
+	// main thread. It starts with those there already, as it is registered: the same choice is
+	// then made again, which changes nothing.
+	private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
+		@Override
+		public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+			routeCommunicationAudio();
+		}
+
+		@Override
+		public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+			routeCommunicationAudio();
+		}
+	};
+
 	public WalkietalkieServiceController(Context parent, Configs configs) {
 		this.parent = new WeakReference<>(parent);
 		this.configs = configs;
@@ -130,6 +145,9 @@ public class WalkietalkieServiceController {
 				backgroundService.startIntercom(eventReceiver, configs);
 				backgroundService.setUiVisible(eventReceiver, started);
 				backgroundService.setRecordingState(activeState);
+				// The service may have run on without a screen, as during a rotation: its buddies
+				// are only told of as they change, so this screen has yet to show them.
+				eventReceiver.notifyClientChange();
 			}
 
 			@Override
@@ -144,6 +162,16 @@ public class WalkietalkieServiceController {
 	public void updateConfigs() {
 		if (backgroundService != null) {
 			backgroundService.updateConfigs();
+		}
+	}
+
+	/**
+	 * Starts what the service gave up for want of a permission the user has granted since, as in
+	 * the system settings. When the service is not bound yet, startIntercom does so once it is.
+	 */
+	public void retryWithPermissions() {
+		if (backgroundService != null) {
+			backgroundService.retryWithPermissions(activeState);
 		}
 	}
 
@@ -231,6 +259,7 @@ public class WalkietalkieServiceController {
 		audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
 		audioRoutingConfigured = true;
 		routeCommunicationAudio();
+		audioManager.registerAudioDeviceCallback(audioDeviceCallback, null);
 	}
 
 	private void registerBluetoothRouting(Context context) {
@@ -256,14 +285,21 @@ public class WalkietalkieServiceController {
 		}
 
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			AudioDeviceInfo device = findPreferredCommunicationDevice();
+			AudioDeviceInfo device = VoiceOutput.choose(
+					audioManager.getAvailableCommunicationDevices(), AudioDeviceInfo::getType);
 			if (device == null) {
 				Log.w(TAG, "No communication audio device is available.");
 				return;
 			}
-			if (!audioManager.setCommunicationDevice(device)) {
-				Log.w(TAG, "Failed to select communication audio device type: "
-						+ device.getType());
+			try {
+				if (!audioManager.setCommunicationDevice(device)) {
+					Log.w(TAG, "Failed to select communication audio device type: "
+							+ device.getType());
+				}
+			} catch (IllegalArgumentException e) {
+				// Gone since it was listed: audioDeviceCallback is told, and chooses again.
+				Log.w(TAG, "The communication audio device is gone, type: " + device.getType(),
+						e);
 			}
 			return;
 		}
@@ -276,31 +312,18 @@ public class WalkietalkieServiceController {
 		} else {
 			audioManager.stopBluetoothSco();
 			audioManager.setBluetoothScoOn(false);
-			audioManager.setSpeakerphoneOn(true);
+			// The loudspeaker, once on, is taken over a headset on a cable.
+			audioManager.setSpeakerphoneOn(!isCabledHeadsetConnected());
 		}
 	}
 
-	@RequiresApi(Build.VERSION_CODES.S)
-	private AudioDeviceInfo findPreferredCommunicationDevice() {
-		int[] preferredTypes = {
-				AudioDeviceInfo.TYPE_BLE_HEADSET,
-				AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-				AudioDeviceInfo.TYPE_WIRED_HEADSET,
-				AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-				AudioDeviceInfo.TYPE_USB_HEADSET,
-				AudioDeviceInfo.TYPE_HEARING_AID,
-				AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-		};
-
-		List<AudioDeviceInfo> availableDevices = audioManager.getAvailableCommunicationDevices();
-		for (int preferredType : preferredTypes) {
-			for (AudioDeviceInfo device : availableDevices) {
-				if (device.getType() == preferredType) {
-					return device;
-				}
+	private boolean isCabledHeadsetConnected() {
+		for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+			if (VoiceOutput.isCabledHeadset(device.getType())) {
+				return true;
 			}
 		}
-		return null;
+		return false;
 	}
 
 	private boolean isLegacyBluetoothHeadsetConnected() {
@@ -352,6 +375,7 @@ public class WalkietalkieServiceController {
 			return;
 		}
 
+		audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			audioManager.clearCommunicationDevice();
 		} else {
