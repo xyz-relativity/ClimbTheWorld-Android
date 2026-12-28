@@ -45,12 +45,17 @@ public class RecordingThread extends CancelableTask {
 		this.audioListener = audioListener;
 	}
 
+	/** Whether the listener is the one that gets the audio. */
+	public boolean hasAudioListener(IRecordingListener audioListener) {
+		return this.audioListener == audioListener;
+	}
+
 	/**
 	 * Stops handing the audio to a listener, when it is still the one that gets it: one set
 	 * since stays. Called on the thread that sets them, the main one.
 	 */
 	public void removeAudioListener(IRecordingListener audioListener) {
-		if (this.audioListener == audioListener) {
+		if (hasAudioListener(audioListener)) {
 			this.audioListener = null;
 		}
 	}

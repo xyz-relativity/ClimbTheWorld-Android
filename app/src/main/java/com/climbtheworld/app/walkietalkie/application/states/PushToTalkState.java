@@ -32,8 +32,7 @@ public class PushToTalkState extends WalkietalkieHandler
 			}
 		});
 
-		feedbackView.mic.setColorFilter(MIC_DISABLED_COLOR,
-				android.graphics.PorterDuff.Mode.MULTIPLY);
+		showMic(MIC_DISABLED_COLOR);
 		clearEnergy();
 	}
 
@@ -42,8 +41,7 @@ public class PushToTalkState extends WalkietalkieHandler
 		runOnUiThread(new Runnable() {
 			@Override
 			public void run() {
-				feedbackView.mic.setColorFilter(MIC_BROADCASTING_COLOR,
-						android.graphics.PorterDuff.Mode.MULTIPLY);
+				showMic(MIC_BROADCASTING_COLOR);
 			}
 		});
 	}
@@ -62,8 +60,7 @@ public class PushToTalkState extends WalkietalkieHandler
 		runOnUiThread(new Runnable() {
 			@Override
 			public void run() {
-				feedbackView.mic.setColorFilter(MIC_DISABLED_COLOR,
-						android.graphics.PorterDuff.Mode.MULTIPLY);
+				showMic(MIC_DISABLED_COLOR);
 				clearEnergy();
 			}
 		});

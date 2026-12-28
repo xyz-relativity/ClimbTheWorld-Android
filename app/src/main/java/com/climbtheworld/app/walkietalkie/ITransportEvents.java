@@ -17,11 +17,15 @@ public interface ITransportEvents {
 		public UUID clientUUID;
 		public String callsign;
 		public double distanceMeters;
+		// Whether voice can go to the peer and come from it: one found is not connected yet.
+		public boolean connected;
 
-		public TransportPeer(UUID clientUUID, String callsign, double distanceMeters) {
+		public TransportPeer(UUID clientUUID, String callsign, double distanceMeters,
+		                     boolean connected) {
 			this.clientUUID = clientUUID;
 			this.callsign = callsign;
 			this.distanceMeters = distanceMeters;
+			this.connected = connected;
 		}
 	}
 }

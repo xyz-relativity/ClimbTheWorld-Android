@@ -88,14 +88,15 @@ public class WalkieTalkieActivity extends AppCompatActivity {
 					AppCompatResources.getDrawable(WalkieTalkieActivity.this,
 							client.transportClientSet.first().getType().icoRes));
 			imageIcon.setColorFilter(
-					client.transportClientSet.first().getLayerStatus().color,
+					client.getStatus().color,
 					PorterDuff.Mode.MULTIPLY);
 
 			((TextView) convertView.findViewById(R.id.textTypeName)).setText(client.callSign);
 			((TextView) convertView.findViewById(R.id.textDistance)).setText(
 					client.distanceMeters >= 0 ? client.distanceMeters + "m" : "--");
 			((TextView) convertView.findViewById(R.id.textTypeDescription)).setText(
-					client.clientUUID.substring(0, 13));
+					client.connected ? client.clientUUID.substring(0, 13)
+							: getString(R.string.walkie_talkie_connecting));
 
 			return convertView;
 		}

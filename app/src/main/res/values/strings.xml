@@ -518,6 +518,7 @@
     <string name="wifi_aware_not_supported">The Walkie-Talkie doesn\'t work on this phone: it needs Wi-Fi Aware and Android 11 or newer.</string>
     <string name="wifi_aware_attach_failed">Failed to attach to Wi-Fi Aware service.</string>
     <string name="wifi_aware_channel_refused">Could not start the Walkie-Talkie on this channel. Try another channel name.</string>
+    <string name="walkie_talkie_connecting">Connecting…</string>
     <string name="searching_for_buddies">Searching for buddies…</string>
     <string name="check_channel_name">० Make sure all your buddies use the same channel name.</string>
     <string name="check_wifi_adapter">० Turn on Wi-Fi, the Walkie-Talkie connects over Wi-Fi Aware.</string>

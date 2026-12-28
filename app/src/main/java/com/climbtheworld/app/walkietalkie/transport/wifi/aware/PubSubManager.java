@@ -59,6 +59,8 @@ public class PubSubManager {
 	private final Map<PeerHandle, InetAddress> peerIPv6Addresses = new ConcurrentHashMap<>();
 	private final PeerRegistry<PeerHandle> peerRegistry = new PeerRegistry<>();
 	private final PeerReconnector<PeerHandle> peerReconnector;
+	// Held while a peer is told of, see triggerUiUpdate.
+	private final Object uiUpdateLock = new Object();
 	private DatagramSocket udpReceiveSocket;
 	private Publisher publisher;
 	private Subscriber subscriber;
@@ -456,7 +458,9 @@ public class PubSubManager {
 							Log.w(TAG, "No peer address on the data path yet");
 							return;
 						}
-						peerIPv6Addresses.put(peerHandle, peerAddress);
+						if (!peerAddress.equals(peerIPv6Addresses.put(peerHandle, peerAddress))) {
+							onDataPathChanged(peerHandle);
+						}
 					}
 
 					@Override
@@ -575,6 +579,7 @@ public class PubSubManager {
 						startReceiverEngine();
 					}
 					peerReconnector.stop(peerHandle);
+					onDataPathChanged(peerHandle);
 				} catch (Exception e) {
 					// Another path is still asked for: by this side, whose asks only stop once the
 					// sockets are there, or by the peer, which loses the path given up here.
@@ -617,6 +622,7 @@ public class PubSubManager {
 			} catch (Exception e) {
 				Log.e(TAG, "Failed closing specific destination channel socket context", e);
 			}
+			onDataPathChanged(targetPeer);
 		}
 		if (peerSendSockets.isEmpty()) {
 			stopReceiverEngine();
@@ -684,24 +690,52 @@ public class PubSubManager {
 		return null;
 	}
 
-	private void triggerUiUpdate(PubSubID uuid, ObservableHashMap.MapEvent event) {
+	/**
+	 * Tells of a peer as it is now. Whether it is connected is read here, under the lock, rather
+	 * than given: the peers' updates come from several threads, and one of them may otherwise
+	 * tell of a data path that is gone after the update telling so.
+	 */
+	private void triggerUiUpdate(PubSubID peer, ObservableHashMap.MapEvent event) {
+		synchronized (uiUpdateLock) {
+			transportEventsListener.onClientEvent(wifiAwareTransport,
+					new ITransportEvents.TransportPeer(peer.uuid, peer.callsign,
+							peer.distanceMeters,
+							peerRegistry.hasHandle(peer.uuid, this::hasDataPath)),
+					toClientEvent(event));
+		}
+	}
+
+	private static ITransportEvents.ClientEvent toClientEvent(ObservableHashMap.MapEvent event) {
 		switch (event) {
 			case ADDED:
-				transportEventsListener.onClientEvent(wifiAwareTransport,
-						new ITransportEvents.TransportPeer(uuid.uuid, uuid.callsign,
-								uuid.distanceMeters), ITransportEvents.ClientEvent.CONNECT);
-				break;
-			case UPDATED:
-				transportEventsListener.onClientEvent(wifiAwareTransport,
-						new ITransportEvents.TransportPeer(uuid.uuid, uuid.callsign,
-								uuid.distanceMeters), ITransportEvents.ClientEvent.UPDATE);
-				break;
+				return ITransportEvents.ClientEvent.CONNECT;
 			case REMOVED:
-				transportEventsListener.onClientEvent(wifiAwareTransport,
-						new ITransportEvents.TransportPeer(uuid.uuid, uuid.callsign,
-								uuid.distanceMeters), ITransportEvents.ClientEvent.DISCONNECT);
-				break;
+				return ITransportEvents.ClientEvent.DISCONNECT;
+			default:
+				return ITransportEvents.ClientEvent.UPDATE;
 		}
+	}
+
+	/** Whether voice can go to the peer and come from it: both need its address too. */
+	private boolean hasDataPath(PeerHandle peerHandle) {
+		return peerSendSockets.containsKey(peerHandle)
+				&& peerIPv6Addresses.containsKey(peerHandle);
+	}
+
+	/**
+	 * Tells of the peer again, its data path being there or gone since. Not from the caller,
+	 * which may hold the manager's monitor.
+	 */
+	private void onDataPathChanged(PeerHandle peerHandle) {
+		backgroundHandler.post(() -> {
+			// Together, so that a peer lost meanwhile is not told of again after its removal.
+			synchronized (uiUpdateLock) {
+				PubSubID peer = peerRegistry.get(peerHandle);
+				if (peer != null) {
+					triggerUiUpdate(peer, ObservableHashMap.MapEvent.UPDATED);
+				}
+			}
+		});
 	}
 
 	public UUID getInstaceUUID() {

@@ -51,6 +51,11 @@ public class WalkietalkieBackgroundService extends Service {
 	private final List<ITransportLayer> transportLayers = new CopyOnWriteArrayList<>();
 	// Null without the permission to record, see startRecorder.
 	private RecordingThread recordingThread;
+	// The recording state of a screen that is gone, carrying on until the next screen brings its
+	// own, see detachUi.
+	private WalkietalkieHandler leftState;
+	// Null until startIntercom.
+	private VoiceRouting voiceRouting;
 	private Notification notification;
 	// The foreground service types last declared, see declareForegroundTypes.
 	private int foregroundTypes;
@@ -76,6 +81,8 @@ public class WalkietalkieBackgroundService extends Service {
 		wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "app:intercom");
 		wakeLock.acquire();
 
+		voiceRouting = new VoiceRouting(this);
+		voiceRouting.start();
 		startRecorder();
 
 		initializeWifiAware(configs);
@@ -124,7 +131,8 @@ public class WalkietalkieBackgroundService extends Service {
 				if (event == ClientEvent.CONNECT || event == ClientEvent.UPDATE) {
 					activeClients.put(peer.clientUUID,
 							new Client(peer.clientUUID.toString(), peer.callsign, transport)
-									.withDistance(peer.distanceMeters));
+									.withDistance(peer.distanceMeters)
+									.withConnected(peer.connected));
 					startPlayback(peer.clientUUID);
 				} else if (event == ClientEvent.DISCONNECT) {
 					activeClients.remove(peer.clientUUID);
@@ -202,6 +210,16 @@ public class WalkietalkieBackgroundService extends Service {
 				sendData(Arrays.copyOfRange(frame, 0, numberOfReadBytes));
 			}
 		});
+
+		// Only once the recorder feeds the new state, so the old one gets no more frames.
+		finishLeftState();
+	}
+
+	private void finishLeftState() {
+		if (leftState != null) {
+			leftState.finish();
+			leftState = null;
+		}
 	}
 
 	/**
@@ -209,23 +227,37 @@ public class WalkietalkieBackgroundService extends Service {
 	 * activity and its views, and the service outlives them. The screen says so itself, before
 	 * each unbind, as Android does not tell the service of every unbind, see onUnbind.
 	 * <p>
-	 * With no screen, voice is still received and played. None is sent until a screen binds
-	 * again, as the recorder then has no state to hand its audio to.
+	 * With no screen, voice is still received and played. It is sent too in hands-free, whose
+	 * state then stays here without its screen, until the next one brings its own. Otherwise
+	 * there is no button to push, and the state goes with the screen.
 	 *
 	 * @param uiEventListener the screen's listener, as given to startIntercom
 	 * @param recordingState  the screen's state, as last given to setRecordingState, if any
+	 * @param runsOn          whether the walkie-talkie runs on without the screen
+	 * @return whether the state stays here, to be finished here: the caller finishes it otherwise
 	 */
-	public synchronized void detachUi(IUiClientEvent uiEventListener,
-	                                  WalkietalkieHandler recordingState) {
+	public synchronized boolean detachUi(IUiClientEvent uiEventListener,
+	                                     WalkietalkieHandler recordingState, boolean runsOn) {
 		// What another screen has put in place since, by binding in its turn, stays.
 		if (this.uiEventListener == uiEventListener) {
 			this.uiEventListener = null;
 			// A screen that is gone shows nothing, even if it never said so, see setUiVisible.
 			setDistanceShown(false);
 		}
-		if (recordingThread != null && recordingState != null) {
-			recordingThread.removeAudioListener((IRecordingListener) recordingState);
+		if (recordingState == null) {
+			return false;
 		}
+		boolean carriesOn = recordingState.leaveScreen();
+		if (recordingThread == null) {
+			return false;
+		}
+		IRecordingListener audioListener = (IRecordingListener) recordingState;
+		if (runsOn && carriesOn && recordingThread.hasAudioListener(audioListener)) {
+			leftState = recordingState;
+			return true;
+		}
+		recordingThread.removeAudioListener(audioListener);
+		return false;
 	}
 
 	/**
@@ -268,10 +300,11 @@ public class WalkietalkieBackgroundService extends Service {
 	public boolean onUnbind(Intent intent) {
 		// Only the first unbind of the service's life gets here: as this returns false, Android
 		// hands the same binder to the later binds and no longer says when they are gone. So the
-		// screens are let go of in detachUi, and this is left for one that did not call it.
+		// screens are let go of in detachUi, and this is left for one that did not call it. A
+		// state that detachUi kept has no screen to let go of.
 		uiEventListener = null;
 		setDistanceShown(false);
-		if (recordingThread != null) {
+		if (recordingThread != null && leftState == null) {
 			recordingThread.setAudioListener(null);
 		}
 		return super.onUnbind(intent);
@@ -361,6 +394,12 @@ public class WalkietalkieBackgroundService extends Service {
 		if (recordingThread != null) {
 			recordingThread.cancel();
 			recordingThread = null;
+		}
+		finishLeftState();
+
+		if (voiceRouting != null) {
+			voiceRouting.stop();
+			voiceRouting = null;
 		}
 
 		if (wakeLock != null && wakeLock.isHeld()) {
