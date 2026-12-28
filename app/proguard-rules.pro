@@ -11,6 +11,10 @@
 # editing OpenStreetMap data crash as they open.
 -keep class com.climbtheworld.app.utils.views.TiledDrawable { <init>(); }
 
+# Annotations the sun position library (commons-suncalc) was compiled with and does not bring. They
+# only inform code checkers, and nothing reads them in the app.
+-dontwarn edu.umd.cs.findbugs.annotations.**
+
 # R8 would write out the list of these services in an order that can change from one build to the
 # next, and F-Droid's build has to match ours byte for byte. See "R8 Optimizer" in
 # https://f-droid.org/docs/Reproducible_Builds/
