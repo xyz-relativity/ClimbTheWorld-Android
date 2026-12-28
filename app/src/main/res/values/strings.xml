@@ -436,6 +436,7 @@
         <item quantity="one">%s route</item>
         <item quantity="other">%s routes</item>
     </plurals>
+    <string name="delete_country_message">Its climbing data will be removed from this phone. You need an internet connection to download it again.</string>
     <string name="no_local_data">No local data found.\n Go to %s tab.</string>
     <string name="unit_converter_grades">Climbing Grade</string>
 

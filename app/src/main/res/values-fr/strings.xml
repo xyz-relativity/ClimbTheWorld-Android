@@ -434,6 +434,7 @@
         <item quantity="many">%s de voies</item>
         <item quantity="other">%s voies</item>
     </plurals>
+    <string name="delete_country_message">Ses données d’escalade seront supprimées de ce téléphone. Il faut une connexion internet pour les télécharger à nouveau.</string>
     <string name="no_local_data">Aucune donnée locale trouvée.\n Allez dans l’onglet %s.</string>
     <string name="unit_converter_grades">Cotation d’escalade</string>
 
