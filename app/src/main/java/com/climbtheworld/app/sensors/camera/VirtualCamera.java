@@ -50,6 +50,16 @@ public class VirtualCamera extends GeoNode implements ILocationListener, IOrient
 		super(pDecimalLatitude, pDecimalLongitude, pMetersAltitude);
 	}
 
+	/**
+	 * Whether a position is a real one, told by the device now or in an earlier session, rather
+	 * than the one made up until the first, the default of the settings, which the screens save
+	 * and pass on like any other. Compared as floats, as the settings keep it.
+	 */
+	public static boolean isRealPosition(double latitude, double longitude) {
+		return (float) latitude != (float) Configs.ConfigKey.virtualCameraDegLat.defaultVal
+				|| (float) longitude != (float) Configs.ConfigKey.virtualCameraDegLon.defaultVal;
+	}
+
 	public void onPause(AppCompatActivity parent) {
 		saveLocation(Configs.instance(parent));
 	}

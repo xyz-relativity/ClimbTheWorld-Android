@@ -349,6 +349,8 @@ public class Configs {
 		// The size of MapLibre's tile cache, in megabytes, see MapLibreMapWidget.applyCacheSize.
 		mapCacheSizeMb(R.string.map_cache_size, R.string.map_cache_size_description,
 				"mapCacheSizeMb", MapCacheSize.DEFAULT_MB, MapCacheSize.MIN_MB, MapCacheSize.MAX_MB),
+		// The last position, made up until the first, see VirtualCamera.isRealPosition: the defaults
+		// are the same as in Globals.virtualCamera.
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
 		// The style of every map but the editors', which have their own, see

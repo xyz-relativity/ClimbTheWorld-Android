@@ -82,6 +82,7 @@ import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.navigate.widgets.CompassBlur;
 import com.climbtheworld.app.navigate.widgets.CompassStatusBadge;
+import com.climbtheworld.app.sensors.camera.VirtualCamera;
 import com.climbtheworld.app.sensors.orientation.HeadingConfidence;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.storage.CachedDataManager;
@@ -338,6 +339,7 @@ public class MapLibreMapWidget {
 	private UiRelatedTask<PreparedPins> markerTask;
 	// Draws the lines of the routes anew once a pin of a start stepped, see redrawRouteWays.
 	private UiRelatedTask<String> routeWayTask;
+	// Made up until the first real position, see isObserverKnown.
 	private MapCoordinate observerLocation;
 	private MapCoordinate tapLocation;
 	// Unknown until the first heading arrives, and for good on devices without a compass.
@@ -1264,11 +1266,15 @@ public class MapLibreMapWidget {
 		updateCompassButton();
 	}
 
+	/**
+	 * @param location where the observer is, which can still be the made-up position, see
+	 *                 isObserverKnown
+	 */
 	public void onLocationChange(MapCoordinate location) {
 		observerLocation = location;
 		updateObserverMarker();
 		updateViewCone();
-		if (followObserver && buttonAnimation == null) {
+		if (staysOnObserver(followObserver, observerLocation) && buttonAnimation == null) {
 			centerOnObserver();
 			// The recentering animations keep cancelling each other while moving, so the camera
 			// may not go idle until the observer stops.
@@ -1279,7 +1285,8 @@ public class MapLibreMapWidget {
 	/**
 	 * Draws a translucent cone centred on the observer covering the given field of view and a
 	 * circle outline at the given range. Both are geographic shapes, so they follow the map
-	 * rotation. A field of view or range of zero hides them.
+	 * rotation. A field of view or range of zero hides them, and so does an unknown position, see
+	 * isObserverKnown.
 	 */
 	public void setViewCone(double fieldOfViewDegrees, double rangeMeters) {
 		viewConeFieldOfViewDegrees = fieldOfViewDegrees;
@@ -2459,13 +2466,35 @@ public class MapLibreMapWidget {
 	}
 
 	/**
+	 * Whether the observer's position is a real one, rather than the one made up until the first,
+	 * see VirtualCamera.isRealPosition. Told from the position itself, as the A.R. view passes the
+	 * made-up one on like any other.
+	 */
+	private boolean isObserverKnown() {
+		return VirtualCamera.isRealPosition(observerLocation.getLatitude(),
+				observerLocation.getLongitude());
+	}
+
+	/**
 	 * Draws the observer where it is, turned to its heading, with the wedge of how far off the
-	 * heading may be. The heading arrives at sensor rate, and every source update makes MapLibre
-	 * parse, tile and lay the marker out again, so the marker is only sent once it would look
-	 * different: moved, turned by HEADING_EPSILON_DEGREES, or with another wedge.
+	 * heading may be, once its position is known. The heading arrives at sensor rate, and every
+	 * source update makes MapLibre parse, tile and lay the marker out again, so the marker is only
+	 * sent once it would look different: moved, turned by HEADING_EPSILON_DEGREES, or with another
+	 * wedge.
 	 */
 	private void updateObserverMarker() {
 		if (!styleLoaded || map == null || map.getStyle() == null) {
+			return;
+		}
+		if (!isObserverKnown()) {
+			// Only emptied when it shows something, as the view cone, see updateViewCone.
+			if (renderedObserverLocation != null) {
+				GeoJsonSource source = map.getStyle().getSourceAs(OBSERVER_SOURCE_ID);
+				if (source != null) {
+					source.setGeoJson(EMPTY_FEATURE_COLLECTION);
+				}
+				renderedObserverLocation = null;
+			}
 			return;
 		}
 		String accuracyImage =
@@ -2577,7 +2606,7 @@ public class MapLibreMapWidget {
 			return;
 		}
 
-		if (viewConeFieldOfViewDegrees <= 0 || viewConeRangeMeters <= 0) {
+		if (viewConeFieldOfViewDegrees <= 0 || viewConeRangeMeters <= 0 || !isObserverKnown()) {
 			// This runs at sensor rate even without a cone, and every source update makes the map
 			// redraw, so the sources are only emptied when they show something.
 			if (renderedViewConeCenter != null) {
@@ -2817,10 +2846,20 @@ public class MapLibreMapWidget {
 		return result;
 	}
 
+	/**
+	 * Whether the camera stays on the observer: while following, once the observer's position is a
+	 * real one, see isObserverKnown. Until then the map stays where it is, rather than go to a
+	 * made-up place, and centers on the first real position, see onLocationChange.
+	 */
+	static boolean staysOnObserver(boolean followObserver, MapCoordinate observer) {
+		return followObserver && VirtualCamera.isRealPosition(observer.getLatitude(),
+				observer.getLongitude());
+	}
+
 	private void setFollowObserver(boolean enabled) {
 		followObserver = enabled;
 		session.followObserver = enabled;
-		if (enabled) {
+		if (staysOnObserver(enabled, observerLocation)) {
 			// Recentering is a button move: once the camera settles, the data is loaded if the
 			// view left the loaded area, see refreshForView.
 			if (map == null) {
@@ -2937,7 +2976,8 @@ public class MapLibreMapWidget {
 		CameraPosition camera = map.getCameraPosition();
 		// Each rotation cancels the animation recentering on the observer, so while following,
 		// rotate around the observer instead of leaving the map behind.
-		MapCoordinate target = followObserver ? observerLocation : fromLatLng(camera.target);
+		MapCoordinate target = staysOnObserver(followObserver, observerLocation)
+				? observerLocation : fromLatLng(camera.target);
 		moveCamera(target, camera.zoom, bearing, false);
 	}
 

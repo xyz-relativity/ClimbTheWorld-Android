@@ -93,7 +93,7 @@ dependencies {
     // The OpenStreetMap login page opens in a browser tab.
     implementation 'androidx.browser:browser:1.10.0'
 
-    implementation 'org.maplibre.gl:android-sdk:13.8.0'
+    implementation 'org.maplibre.gl:android-sdk:13.8.1'
 
     //multithreading handler
     implementation 'com.zsoltsafrany:needle:1.0.0'

@@ -73,6 +73,9 @@ public class Globals {
 		return ORIENTATIONS.get(rotation);
 	}
 
+	// Made up until the first position, see VirtualCamera.isRealPosition: the same as the defaults
+	// of Configs.ConfigKey.virtualCameraDegLat and virtualCameraDegLon, which cannot be read here,
+	// as ConfigKey itself needs this class to load, through UIConstants.
 	// The elevation stays unknown (0) until a location with a sea level altitude arrives.
 	public static VirtualCamera virtualCamera = new VirtualCamera(
 			45.35384f, 24.63507f,
