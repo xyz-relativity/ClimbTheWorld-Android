@@ -17,7 +17,11 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled = false
+            // R8 leaves out the code nothing uses, most of what the libraries bring.
+            // shrinkResources stays off: F-Droid's build and ours have to match byte for byte, and
+            // F-Droid advises against it there unless it saves a lot, which it cannot here.
+            minifyEnabled = true
+            proguardFiles(getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro')
         }
     }
     // Two builds of the same app, which install over each other: foss, all free software, and
