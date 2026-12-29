@@ -46,6 +46,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
@@ -254,6 +256,8 @@ public class MapLibreMapWidget {
 	// How far the view zooms in past the zoom its data was loaded at before the data is loaded
 	// again, for the smaller view: see isZoomedInPastLoad.
 	static final double RELOAD_ZOOM_IN_LEVELS = 2;
+	// The tag of what applyCacheSize logs.
+	private static final String CACHE_TAG = "MapCache";
 	// The size MapLibre's tile cache was last given, in megabytes, see applyCacheSize.
 	private static int appliedCacheSizeMb;
 	private static final Map<Profile, SessionState> sessionStates = new EnumMap<>(Profile.class);
@@ -481,27 +485,45 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Gives MapLibre's tile cache, which all the maps share, the size of the settings,
-	 * Configs.ConfigKey.mapCacheSizeMb: as the first map opens, and as the user leaves the
-	 * settings after changing it. A smaller size drops the tiles seen the longest ago at once.
-	 * Only to be used from the main thread.
+	 * Configs.ConfigKey.mapCacheSizeMb: as the app starts, see MainActivity, as the first map
+	 * opens should the app have started elsewhere, and as the user leaves the settings after
+	 * changing it. A smaller size drops the tiles seen the longest ago at once. Only to be used
+	 * from the main thread.
 	 * <p>
 	 * MapLibre only keeps the size while the app runs, so it is told each time the app starts.
-	 * The first time, it works out how much the cache holds by reading the whole cache file
-	 * (maplibre-native 13.8, OfflineDatabase::initAmbientCacheSize), seconds for a full one, on
-	 * the one thread that also reads the style and the tiles from the cache: the first map
-	 * stays blank meanwhile, and says it is loading, see MapLoadingMessage. Telling MapLibre
-	 * only once that map had opened was tried: what the user asked for by then, as on zooming
-	 * out at once, waited instead, a map with parts missing that looked broken.
+	 * The first time, it works out how much the cache holds by reading through the whole cache
+	 * file (maplibre-native 13.8, OfflineDatabase::initAmbientCacheSize), seconds for a full
+	 * one, and the longer the larger the cache, on the one thread that also reads the style and
+	 * the tiles from the cache: a map opened meanwhile stays blank, and says it is loading, see
+	 * MapLoadingMessage. So MapLibre is told as early as the app can, for the reading to be
+	 * done, or well on its way, by the time the first map opens. Not telling MapLibre does not
+	 * spare it: MapLibre then reads the cache the same way as it stores its first tile. Telling
+	 * it only once the first map had opened was tried: what the user asked for by then, as on
+	 * zooming out at once, waited instead, a map with parts missing that looked broken.
 	 */
 	public static synchronized void applyCacheSize(Context context) {
-		int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
+		final int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
 		if (sizeMb == appliedCacheSizeMb) {
 			return;
 		}
 		Context application = context.getApplicationContext();
 		MapLibre.getInstance(application);
-		OfflineManager.getInstance(application)
-				.setMaximumAmbientCacheSize(MapCacheSize.bytes(sizeMb), null);
+		final long started = SystemClock.elapsedRealtime();
+		OfflineManager.getInstance(application).setMaximumAmbientCacheSize(
+				MapCacheSize.bytes(sizeMb), new OfflineManager.FileSourceCallback() {
+					@Override
+					public void onSuccess() {
+						// The first time of a run, how long MapLibre took to read through its
+						// cache, during which it reads nothing else from it.
+						Log.i(CACHE_TAG, "Cache size of " + sizeMb + " MB set in "
+								+ (SystemClock.elapsedRealtime() - started) + " ms");
+					}
+
+					@Override
+					public void onError(@NonNull String message) {
+						Log.w(CACHE_TAG, "Cache size of " + sizeMb + " MB not set: " + message);
+					}
+				});
 		appliedCacheSizeMb = sizeMb;
 	}
 
