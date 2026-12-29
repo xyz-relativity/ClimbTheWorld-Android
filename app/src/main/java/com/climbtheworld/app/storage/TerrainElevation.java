@@ -34,8 +34,9 @@ import okhttp3.Response;
  * in the background and cached on disk, so lookups never block; they return NaN until the tile
  * is there.
  * <p>
- * The A.R. screens and the info dialogs share one, see {@link #acquireShared}, so that they hold
- * the decoded tiles once, and a screen finds the ones the screen before it loaded.
+ * The A.R. screens, the info dialogs and the editors' maps share one, see
+ * {@link #acquireShared}, so that they hold the decoded tiles once, and a screen finds the ones
+ * the screen before it loaded.
  * <p>
  * Tiles are only downloaded as the map's are: over mobile data only when the user allows it for
  * the map tiles, see Globals.allowMapDownload. Otherwise only the tiles cached on disk are read.
@@ -198,13 +199,27 @@ public class TerrainElevation {
 	/**
 	 * @return the position in tiles of the coordinates at the zoom, x growing east and y south
 	 */
-	static double[] toTileCoordinates(double latitude, double longitude, int zoom) {
+	public static double[] toTileCoordinates(double latitude, double longitude, int zoom) {
 		double tileCount = 1 << zoom;
 		double latitudeRadians = Math.toRadians(latitude);
 		return new double[]{
 				(longitude + 180) / 360 * tileCount,
 				(1 - Math.log(Math.tan(latitudeRadians) + 1 / Math.cos(latitudeRadians)) / Math.PI)
 						/ 2 * tileCount};
+	}
+
+	/**
+	 * The other way round from {@link #toTileCoordinates}.
+	 *
+	 * @param tileX the position in tiles at the zoom, growing east
+	 * @param tileY the position in tiles at the zoom, growing south
+	 * @return the latitude there, then the longitude
+	 */
+	public static double[] toCoordinates(double tileX, double tileY, int zoom) {
+		double tileCount = 1 << zoom;
+		return new double[]{
+				Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * tileY / tileCount)))),
+				tileX / tileCount * 360 - 180};
 	}
 
 	/**
@@ -377,13 +392,46 @@ public class TerrainElevation {
 				(tileCoordinates[1] - y) * TILE_SIZE);
 	}
 
-	private float[] getTile(int zoom, int x, int y) {
+	/**
+	 * The elevations of a whole tile, for what works on all of them, such as the slope overlay of
+	 * the editors' maps. To be called from the main thread, but the array never changes, so
+	 * another thread may read it. A tile not held is fetched, unless it is known to be missing or
+	 * failed a short while ago, and the listeners are told once it is there, see
+	 * {@link #addListener}.
+	 *
+	 * @return the elevation above sea level of each pixel, in meters, row by row from the north
+	 * west corner, {@link #TILE_SIZE} to a row; null while the tile is not held
+	 */
+	public float[] getTile(int zoom, int x, int y) {
 		long key = tileKey(zoom, x, y);
 		float[] tile = tiles.get(key);
 		if (tile == null && tiles.startLoading(key)) {
 			loadTile(zoom, x, y, key);
 		}
 		return tile;
+	}
+
+	/**
+	 * As {@link #getTile}, without fetching the tile when it is not held.
+	 */
+	public float[] getHeldTile(int zoom, int x, int y) {
+		return tiles.get(tileKey(zoom, x, y));
+	}
+
+	/**
+	 * @return whether the tile is known not to exist at its zoom, as the detailed data does not
+	 * cover it. Only found out by fetching it, see {@link #getTile}. To be called from the main
+	 * thread.
+	 */
+	public boolean isTileMissing(int zoom, int x, int y) {
+		return tiles.isMissing(tileKey(zoom, x, y));
+	}
+
+	/**
+	 * @return whether the tile is being fetched. To be called from the main thread.
+	 */
+	public boolean isTileLoading(int zoom, int x, int y) {
+		return tiles.isLoading(tileKey(zoom, x, y));
 	}
 
 	private void loadTile(int zoom, int x, int y, long key) {

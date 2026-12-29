@@ -41,8 +41,14 @@ public class HandsfreeState extends WalkietalkieHandler
 				.setSilenceDurationMs(SILENCE_DURATION_MS)
 				.build();
 
-		feedbackView.mic.setColorFilter(MIC_HANDS_FREE_COLOR,
-				android.graphics.PorterDuff.Mode.MULTIPLY);
+		showMic(MIC_HANDS_FREE_COLOR);
+	}
+
+	/** Speech is all it takes to transmit, so this carries on, as the user left it. */
+	@Override
+	public boolean leaveScreen() {
+		super.leaveScreen();
+		return true;
 	}
 
 	private static SampleRate toVadSampleRate(int sampleRate) {
@@ -106,8 +112,7 @@ public class HandsfreeState extends WalkietalkieHandler
 		}
 		preRoll.clear();
 
-		runOnUiThread(() -> feedbackView.mic.setColorFilter(MIC_BROADCASTING_COLOR,
-				android.graphics.PorterDuff.Mode.MULTIPLY));
+		runOnUiThread(() -> showMic(MIC_BROADCASTING_COLOR));
 	}
 
 	private void stopTransmission() {
@@ -115,8 +120,7 @@ public class HandsfreeState extends WalkietalkieHandler
 		transmitting = false;
 		sendEndBleep();
 
-		runOnUiThread(() -> feedbackView.mic.setColorFilter(MIC_HANDS_FREE_COLOR,
-				android.graphics.PorterDuff.Mode.MULTIPLY));
+		runOnUiThread(() -> showMic(MIC_HANDS_FREE_COLOR));
 	}
 
 	@Override

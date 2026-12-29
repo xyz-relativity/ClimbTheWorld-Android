@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Tracks which discovery handles belong to which peer. A peer keeps its ID across Wi-Fi Aware
@@ -138,6 +139,20 @@ final class PeerRegistry<H> {
 
 	synchronized UUID getUUID(H handle) {
 		return handleOwners.get(handle);
+	}
+
+	/** The peer of the handle as it is to be shown, null when the handle is of no peer. */
+	synchronized PubSubID get(H handle) {
+		UUID owner = handleOwners.get(handle);
+		return owner == null ? null : peers.get(owner).id;
+	}
+
+	/** Whether any of the handles the peer has now, in either role, passes the test. */
+	synchronized boolean hasHandle(UUID uuid, Predicate<H> test) {
+		Peer<H> peer = peers.get(uuid);
+		return peer != null
+				&& ((peer.subscribeHandle != null && test.test(peer.subscribeHandle))
+				|| (peer.publishHandle != null && test.test(peer.publishHandle)));
 	}
 
 	synchronized List<PubSubID> clear() {

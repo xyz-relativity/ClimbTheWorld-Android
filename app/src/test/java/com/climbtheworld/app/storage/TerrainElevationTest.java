@@ -27,6 +27,22 @@ public class TerrainElevationTest {
 	}
 
 	@Test
+	public void toCoordinatesIsTheOtherWayRound() {
+		for (double latitude : new double[]{-80, -33.9, 0, 46.0305, 85}) {
+			for (double longitude : new double[]{-180, -74.2056, 0, 179.9}) {
+				double[] tile = TerrainElevation.toTileCoordinates(latitude, longitude, 17);
+				double[] coordinates = TerrainElevation.toCoordinates(tile[0], tile[1], 17);
+				assertEquals(latitude, coordinates[0], 1e-9);
+				assertEquals(longitude, coordinates[1], 1e-9);
+			}
+		}
+		// The corners of the world.
+		assertEquals(85.0511287798, TerrainElevation.toCoordinates(0, 0, 0)[0], 1e-9);
+		assertEquals(-180, TerrainElevation.toCoordinates(0, 0, 0)[1], 1e-9);
+		assertEquals(-85.0511287798, TerrainElevation.toCoordinates(1, 1, 0)[0], 1e-9);
+	}
+
+	@Test
 	public void interpolateBetweenPixelCentres() {
 		// Elevation grows by 1 per pixel to the east and by 1000 per pixel to the south.
 		float[] tile = new float[TILE_SIZE * TILE_SIZE];

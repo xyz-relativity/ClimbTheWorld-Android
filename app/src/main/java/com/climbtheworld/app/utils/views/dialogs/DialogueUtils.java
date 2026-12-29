@@ -27,6 +27,7 @@ import com.climbtheworld.app.activities.EditRelationActivity;
 import com.climbtheworld.app.activities.MapActivity;
 import com.climbtheworld.app.augmentedreality.AugmentedRealityUtils;
 import com.climbtheworld.app.map.model.MapCoordinate;
+import com.climbtheworld.app.sensors.camera.VirtualCamera;
 import com.climbtheworld.app.storage.TerrainElevation;
 import com.climbtheworld.app.storage.database.ClimbingTags;
 import com.climbtheworld.app.storage.database.GeoNode;
@@ -188,18 +189,27 @@ public class DialogueUtils {
 	 * Fills in the straight line distance and the compass point from the observer to the POI, and
 	 * sets the button that shows the POI on the map, see MapActivity.showOnMap, the same in the
 	 * info dialogs and in the lists of climbing POIs: editDistance, editBearings and
-	 * showOnMapButton in the view.
+	 * showOnMapButton in the view. The distance and the compass point are left out while the
+	 * observer's position is only made up, see VirtualCamera.isRealPosition.
 	 *
 	 * @param closeList closes what the button is in, before the map shows the POI, unless it is a
 	 *                  dialog from getNewDialog, which all close anyway; null for nothing more
 	 */
 	public static void setDistance(AppCompatActivity parent, View result, GeoNode observer,
 	                               GeoNode poi, Runnable closeList) {
-		((TextView) result.findViewById(R.id.editDistance)).setText(
-				Globals.getDistanceString(GeoUtils.calculateDistance(observer, poi)));
-		((TextView) result.findViewById(R.id.editBearings)).setText(
-				AugmentedRealityUtils.getStringBearings(parent,
-						GeoUtils.calculateTheoreticalAzimuth(observer, poi)));
+		TextView distance = result.findViewById(R.id.editDistance);
+		TextView bearings = result.findViewById(R.id.editBearings);
+		boolean observerKnown = VirtualCamera.isRealPosition(observer.decimalLatitude,
+				observer.decimalLongitude);
+		// Set both ways, as the rows of the lists are reused.
+		distance.setVisibility(observerKnown ? View.VISIBLE : View.GONE);
+		bearings.setVisibility(observerKnown ? View.VISIBLE : View.GONE);
+		if (observerKnown) {
+			distance.setText(
+					Globals.getDistanceString(GeoUtils.calculateDistance(observer, poi)));
+			bearings.setText(AugmentedRealityUtils.getStringBearings(parent,
+					GeoUtils.calculateTheoreticalAzimuth(observer, poi)));
+		}
 
 		View geolocButton = result.findViewById(R.id.showOnMapButton);
 		if (geolocButton == null) {

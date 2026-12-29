@@ -46,6 +46,8 @@
     <string name="hint_zoom_out">Zoom out.</string>
     <string name="hint_3d_navigation">Turn the 3D terrain on or off.</string>
     <string name="hint_tilt">Tilt the map all the way, or flatten it.</string>
+    <string name="hint_slope_overlay">Toggle the slopes and cliff outlines.</string>
+    <string name="no_detailed_terrain">No detailed terrain here.</string>
     <string name="zoom_in">Zoom In</string>
 
     <!-- Edit View -->
@@ -402,6 +404,7 @@
     <string name="change_moved">Moved</string>
     <string name="change_members">Members changed</string>
     <string name="loading_message">Loading, please wait…</string>
+    <string name="map_loading">Loading the map…</string>
     <string name="download_manager_local">Local Storage</string>
 
     <!-- Data Manager -->
@@ -435,6 +438,7 @@
         <item quantity="one">%s route</item>
         <item quantity="other">%s routes</item>
     </plurals>
+    <string name="delete_country_message">Its climbing data will be removed from this phone. You need an internet connection to download it again.</string>
     <string name="no_local_data">No local data found.\n Go to %s tab.</string>
     <string name="unit_converter_grades">Climbing Grade</string>
 
@@ -505,13 +509,18 @@
     <string name="callsign_description">Name used for the Walkie-Talkie connections.</string>
     <string name="walkie_talkie_audio_permission_rational">The Walkie-Talkie functionality needs access to the device microphone to be able to send audio to others.</string>
     <string name="walkie_talkie_bluetooth_permission_rational">The Walkie-Talkie can play and record audio through a Bluetooth headset.</string>
-    <string name="walkie_talkie_nearby_devices_needed">The Walkie-Talkie needs permission to find and talk to nearby devices (Nearby devices, or location on Android 12 and older).</string>
+    <string name="walkie_talkie_missing_permissions">Missing permissions</string>
+    <string name="walkie_talkie_missing_nearby_devices">Nearby devices: the Walkie-Talkie can\'t find your buddies without it.</string>
+    <string name="walkie_talkie_missing_location">Precise location: the Walkie-Talkie can\'t find your buddies without it.</string>
+    <string name="walkie_talkie_missing_microphone">Microphone: your buddies can\'t hear you without it.</string>
+    <string name="open_app_settings">Open app settings</string>
     <string name="walkie_talkie_notification">Walkie-Talkie service.</string>
     <string name="walkie_talkie_notification_channel">Walkie-talkie</string>
     <string name="walkie_talkie_notification_rational">Allows for Walkie-Talkie communications while device screen is off.</string>
-    <string name="wifi_aware_not_supported">Wi-Fi Aware is not supported on this device.</string>
+    <string name="wifi_aware_not_supported">The Walkie-Talkie doesn\'t work on this phone: it needs Wi-Fi Aware and Android 11 or newer.</string>
     <string name="wifi_aware_attach_failed">Failed to attach to Wi-Fi Aware service.</string>
     <string name="wifi_aware_channel_refused">Could not start the Walkie-Talkie on this channel. Try another channel name.</string>
+    <string name="walkie_talkie_connecting">Connecting…</string>
     <string name="searching_for_buddies">Searching for buddies…</string>
     <string name="check_channel_name">० Make sure all your buddies use the same channel name.</string>
     <string name="check_wifi_adapter">० Turn on Wi-Fi, the Walkie-Talkie connects over Wi-Fi Aware.</string>

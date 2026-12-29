@@ -4,6 +4,7 @@ import android.content.Context;
 import android.telephony.TelephonyManager;
 
 import com.climbtheworld.app.configs.Configs;
+import com.climbtheworld.app.sensors.camera.VirtualCamera;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,8 +40,7 @@ final class NearbyCountries {
 		float latitude = configs.getFloat(Configs.ConfigKey.virtualCameraDegLat);
 		float longitude = configs.getFloat(Configs.ConfigKey.virtualCameraDegLon);
 		// Every screen saves the position as it pauses, so the default is saved before any fix.
-		if (latitude != (float) Configs.ConfigKey.virtualCameraDegLat.defaultVal
-				|| longitude != (float) Configs.ConfigKey.virtualCameraDegLon.defaultVal) {
+		if (VirtualCamera.isRealPosition(latitude, longitude)) {
 			result.addAll(containing(countries.values(), latitude, longitude, MAX_BOX_MATCHES));
 		}
 

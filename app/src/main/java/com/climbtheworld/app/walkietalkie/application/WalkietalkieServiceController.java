@@ -1,21 +1,12 @@
 package com.climbtheworld.app.walkietalkie.application;
 
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothHeadset;
-import android.bluetooth.BluetoothProfile;
-import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.ServiceConnection;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
-import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
-import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
 import com.climbtheworld.app.configs.Configs;
@@ -35,59 +26,11 @@ public class WalkietalkieServiceController {
 	// The screen's listener, kept to tell the service which one to let go of, see onDestroy.
 	private IUiClientEvent uiEventListener;
 	private WalkietalkieHandler activeState;
-	private AudioManager audioManager;
-	private BluetoothAdapter bluetoothAdapter;
-	private BluetoothHeadset bluetoothHeadset;
-	// The headset proxy to close, from when it first connects: unlike bluetoothHeadset, it is
-	// kept while Bluetooth is off.
-	private BluetoothProfile headsetProxy;
-	// Whether initIntercom has set all of this up, with no onDestroy since to release it. All
-	// that reads and writes it is on the main thread: the screen and Android's callbacks.
+	// Whether initIntercom has set all of this up, with no onDestroy since to release it.
 	private boolean initialized;
 	// Whether the screen is showing, kept to tell the service once it is bound.
 	private boolean started;
 	private boolean serviceBound;
-	private boolean bluetoothReceiverRegistered;
-	private boolean audioRoutingConfigured;
-	private boolean previousSpeakerphoneOn;
-	private boolean previousBluetoothScoOn;
-	private int previousAudioMode;
-	private final BluetoothProfile.ServiceListener profileListener =
-			new BluetoothProfile.ServiceListener() {
-				public void onServiceConnected(int profile, BluetoothProfile proxy) {
-					if (profile != BluetoothProfile.HEADSET) {
-						return;
-					}
-					if (!initialized) {
-						// The screen went away before the proxy connected, with nothing yet to
-						// close: a proxy can only be closed once it is there, so it is now.
-						closeHeadsetProxy(proxy);
-						return;
-					}
-					if (headsetProxy != null && headsetProxy != proxy) {
-						// Asked for before an onDestroy and connected after the initIntercom
-						// that followed, which asked for its own: only one is closed in the
-						// end, so only one is kept.
-						closeHeadsetProxy(headsetProxy);
-					}
-					headsetProxy = proxy;
-					bluetoothHeadset = (BluetoothHeadset) proxy;
-					routeCommunicationAudio();
-				}
-
-				public void onServiceDisconnected(int profile) {
-					if (profile == BluetoothProfile.HEADSET) {
-						bluetoothHeadset = null;
-						routeCommunicationAudio();
-					}
-				}
-			};
-	private final BroadcastReceiver bluetoothConnectReceiver = new BroadcastReceiver() {
-		@Override
-		public void onReceive(Context context, Intent intent) {
-			routeCommunicationAudio();
-		}
-	};
 
 	public WalkietalkieServiceController(Context parent, Configs configs) {
 		this.parent = new WeakReference<>(parent);
@@ -95,13 +38,13 @@ public class WalkietalkieServiceController {
 	}
 
 	/**
-	 * Sets the walkie-talkie up for the screen: the audio routing, and the service, started and
-	 * bound. onDestroy releases it all, after which it can be set up again.
+	 * Sets the walkie-talkie up for the screen: the service, started and bound. onDestroy lets
+	 * go of it, after which it can be set up again.
 	 * <p>
 	 * Asked again before that, it does nothing, and the first listener stays: a second time
-	 * round would bind the service again and ask for another headset proxy, while onDestroy
-	 * only knows of the last of each. The first binding would then keep the service running
-	 * after the screen stopped it, and keep the screen with it.
+	 * round would bind the service again, while onDestroy only knows of the last binding. The
+	 * first one would then keep the service running after the screen stopped it, and keep the
+	 * screen with it.
 	 */
 	public void initIntercom(IUiClientEvent eventReceiver) {
 		if (initialized) {
@@ -114,10 +57,6 @@ public class WalkietalkieServiceController {
 		}
 		initialized = true;
 		Context applicationContext = context.getApplicationContext();
-		audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-
-		configureCommunicationAudio();
-		registerBluetoothRouting(context);
 
 		uiEventListener = eventReceiver;
 		intercomServiceIntent = new Intent(context, WalkietalkieBackgroundService.class);
@@ -130,6 +69,9 @@ public class WalkietalkieServiceController {
 				backgroundService.startIntercom(eventReceiver, configs);
 				backgroundService.setUiVisible(eventReceiver, started);
 				backgroundService.setRecordingState(activeState);
+				// The service may have run on without a screen, as during a rotation: its buddies
+				// are only told of as they change, so this screen has yet to show them.
+				eventReceiver.notifyClientChange();
 			}
 
 			@Override
@@ -147,6 +89,16 @@ public class WalkietalkieServiceController {
 		}
 	}
 
+	/**
+	 * Starts what the service gave up for want of a permission the user has granted since, as in
+	 * the system settings. When the service is not bound yet, startIntercom does so once it is.
+	 */
+	public void retryWithPermissions() {
+		if (backgroundService != null) {
+			backgroundService.retryWithPermissions(activeState);
+		}
+	}
+
 	public void onDestroy(boolean stopService) {
 		initialized = false;
 		WalkietalkieHandler lastState = activeState;
@@ -154,9 +106,8 @@ public class WalkietalkieServiceController {
 
 		// The service outlives the screen, and Android only tells it of the first unbind of its
 		// life: it is told here, each time, to let go of this screen.
-		if (backgroundService != null) {
-			backgroundService.detachUi(uiEventListener, lastState);
-		}
+		boolean stateStays = backgroundService != null
+				&& backgroundService.detachUi(uiEventListener, lastState, !stopService);
 
 		Context context = parent.get();
 		if (context != null && serviceBound && intercomServiceConnection != null) {
@@ -164,13 +115,11 @@ public class WalkietalkieServiceController {
 			serviceBound = false;
 		}
 		backgroundService = null;
-		// Both reach the activity, which the controller may outlive: a headset proxy that has
-		// not connected yet keeps profileListener, and so the controller, until it does.
 		intercomServiceConnection = null;
 		uiEventListener = null;
 
 		// Finished only once the recorder no longer feeds it, as in setRecordingState.
-		if (lastState != null) {
+		if (lastState != null && !stateStays) {
 			lastState.finish();
 		}
 
@@ -179,8 +128,6 @@ public class WalkietalkieServiceController {
 		}
 		// Not kept for another onDestroy, which would stop the service of a later screen.
 		intercomServiceIntent = null;
-
-		releaseCommunicationAudio();
 	}
 
 	public void setRecordingState(WalkietalkieHandler newState) {
@@ -218,148 +165,5 @@ public class WalkietalkieServiceController {
 		}
 
 		return backgroundService.getUiClientList();
-	}
-
-	private void configureCommunicationAudio() {
-		if (audioManager == null || audioRoutingConfigured) {
-			return;
-		}
-
-		previousAudioMode = audioManager.getMode();
-		previousSpeakerphoneOn = audioManager.isSpeakerphoneOn();
-		previousBluetoothScoOn = audioManager.isBluetoothScoOn();
-		audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
-		audioRoutingConfigured = true;
-		routeCommunicationAudio();
-	}
-
-	private void registerBluetoothRouting(Context context) {
-		IntentFilter bluetoothFilter = new IntentFilter();
-		bluetoothFilter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
-		bluetoothFilter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
-		context.registerReceiver(bluetoothConnectReceiver, bluetoothFilter);
-		bluetoothReceiverRegistered = true;
-
-		bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-		if (bluetoothAdapter != null) {
-			// With the application's context, not the activity's: the proxy keeps its context
-			// until it is closed, which may be long after the activity is gone, see
-			// profileListener.
-			bluetoothAdapter.getProfileProxy(context.getApplicationContext(), profileListener,
-					BluetoothProfile.HEADSET);
-		}
-	}
-
-	private void routeCommunicationAudio() {
-		if (audioManager == null || !audioRoutingConfigured) {
-			return;
-		}
-
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			AudioDeviceInfo device = findPreferredCommunicationDevice();
-			if (device == null) {
-				Log.w(TAG, "No communication audio device is available.");
-				return;
-			}
-			if (!audioManager.setCommunicationDevice(device)) {
-				Log.w(TAG, "Failed to select communication audio device type: "
-						+ device.getType());
-			}
-			return;
-		}
-
-		boolean bluetoothConnected = isLegacyBluetoothHeadsetConnected();
-		if (bluetoothConnected) {
-			audioManager.setSpeakerphoneOn(false);
-			audioManager.startBluetoothSco();
-			audioManager.setBluetoothScoOn(true);
-		} else {
-			audioManager.stopBluetoothSco();
-			audioManager.setBluetoothScoOn(false);
-			audioManager.setSpeakerphoneOn(true);
-		}
-	}
-
-	@RequiresApi(Build.VERSION_CODES.S)
-	private AudioDeviceInfo findPreferredCommunicationDevice() {
-		int[] preferredTypes = {
-				AudioDeviceInfo.TYPE_BLE_HEADSET,
-				AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-				AudioDeviceInfo.TYPE_WIRED_HEADSET,
-				AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-				AudioDeviceInfo.TYPE_USB_HEADSET,
-				AudioDeviceInfo.TYPE_HEARING_AID,
-				AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-		};
-
-		List<AudioDeviceInfo> availableDevices = audioManager.getAvailableCommunicationDevices();
-		for (int preferredType : preferredTypes) {
-			for (AudioDeviceInfo device : availableDevices) {
-				if (device.getType() == preferredType) {
-					return device;
-				}
-			}
-		}
-		return null;
-	}
-
-	private boolean isLegacyBluetoothHeadsetConnected() {
-		if (bluetoothHeadset != null) {
-			try {
-				if (!bluetoothHeadset.getConnectedDevices().isEmpty()) {
-					return true;
-				}
-			} catch (SecurityException e) {
-				Log.w(TAG, "Bluetooth headset connection state is unavailable.", e);
-			}
-		}
-
-		for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-			if (device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static void closeHeadsetProxy(BluetoothProfile proxy) {
-		BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-		if (adapter != null) {
-			adapter.closeProfileProxy(BluetoothProfile.HEADSET, proxy);
-		}
-	}
-
-	private void releaseCommunicationAudio() {
-		Context context = parent.get();
-		if (context != null && bluetoothReceiverRegistered) {
-			try {
-				context.unregisterReceiver(bluetoothConnectReceiver);
-			} catch (IllegalArgumentException e) {
-				Log.d(TAG, "Bluetooth receiver already unregistered.");
-			}
-			bluetoothReceiverRegistered = false;
-		}
-
-		// One that has not connected yet is closed as it does, see profileListener.
-		if (headsetProxy != null) {
-			closeHeadsetProxy(headsetProxy);
-		}
-		headsetProxy = null;
-		bluetoothHeadset = null;
-		bluetoothAdapter = null;
-
-		if (audioManager == null || !audioRoutingConfigured) {
-			return;
-		}
-
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			audioManager.clearCommunicationDevice();
-		} else {
-			audioManager.stopBluetoothSco();
-			audioManager.setBluetoothScoOn(previousBluetoothScoOn);
-			audioManager.setSpeakerphoneOn(previousSpeakerphoneOn);
-		}
-		audioManager.setMode(previousAudioMode);
-		audioRoutingConfigured = false;
 	}
 }

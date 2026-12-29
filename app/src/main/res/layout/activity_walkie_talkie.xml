@@ -161,6 +161,51 @@
         android:layout_below="@+id/headerContainer"
         android:orientation="vertical">
 
+        <!-- Scrolls when the push to talk button leaves it too little room. -->
+        <ScrollView
+            android:id="@+id/missingPermissions"
+            style="@style/ItemSectionContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    style="@style/SectionItemLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/walkie_talkie_missing_permissions"
+                    android:textAllCaps="false" />
+
+                <TextView
+                    android:id="@+id/missingBuddies"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_margin="5dp"
+                    tools:text="@string/walkie_talkie_missing_nearby_devices" />
+
+                <TextView
+                    android:id="@+id/missingMicrophone"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_margin="5dp"
+                    android:text="@string/walkie_talkie_missing_microphone" />
+
+                <Button
+                    android:id="@+id/buttonAppSettings"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:text="@string/open_app_settings" />
+            </LinearLayout>
+        </ScrollView>
+
         <RelativeLayout
             style="@style/ItemSectionContainer"
             android:layout_width="match_parent"
@@ -208,6 +253,15 @@
                     android:text="@string/check_wifi_adapter" />
 
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/messageNotSupported"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:layout_marginHorizontal="20dp"
+                android:text="@string/wifi_aware_not_supported"
+                android:visibility="gone" />
 
             <ListView
                 android:id="@+id/listChannelMembers"

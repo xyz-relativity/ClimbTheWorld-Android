@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.climbtheworld.app.R;
 import com.climbtheworld.app.configs.Configs;
+import com.climbtheworld.app.map.widget.MapLibreMapWidget;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.utils.Globals;
 import com.climbtheworld.app.utils.views.EdgeToEdge;
@@ -35,6 +36,11 @@ public class MainActivity extends AppCompatActivity {
 
 		((TextView) findViewById(R.id.textVersionString)).setText(
 				getString(R.string.version, Globals.versionName));
+
+		// MapLibre reads through its whole tile cache once told the size of the cache, which
+		// keeps the first map blank meanwhile: told from here, behind the first frame of the
+		// menu, it has a head start on the first map the user opens.
+		findViewById(R.id.main).post(() -> MapLibreMapWidget.applyCacheSize(this));
 
 		// if we receive an external app event to open a location. go directly to map.
 		Intent intent = getIntent();

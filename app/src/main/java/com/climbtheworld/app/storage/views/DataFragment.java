@@ -1,6 +1,7 @@
 package com.climbtheworld.app.storage.views;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -238,7 +239,7 @@ public abstract class DataFragment implements DownloadProgressListener, IPagerVi
 		view.findViewById(R.id.countryDeleteButton).setOnClickListener(new View.OnClickListener() {
 			@Override
 			public void onClick(View view) {
-				onDeleteEvent(country);
+				confirmDelete(country);
 			}
 		});
 		view.findViewById(R.id.countryRefreshButton).setOnClickListener(new View.OnClickListener() {
@@ -279,6 +280,18 @@ public abstract class DataFragment implements DownloadProgressListener, IPagerVi
 		flag.setTag(country.countryISO);
 		country.setFlag(flag, parent.get());
 		return view;
+	}
+
+	/** Asks first: the button is next to refresh, and without signal the data can't be downloaded again. */
+	private void confirmDelete(CountryViewState country) {
+		AppCompatActivity activity = parent.get();
+		new AlertDialog.Builder(activity)
+				.setTitle(activity.getString(R.string.delete_confirmation, country.countryName))
+				.setMessage(R.string.delete_country_message)
+				.setIcon(android.R.drawable.ic_dialog_alert)
+				.setPositiveButton(R.string.delete, (dialog, which) -> onDeleteEvent(country))
+				.setNegativeButton(R.string.cancel, null)
+				.show();
 	}
 
 	private void onDeleteEvent(CountryViewState country) {

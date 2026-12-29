@@ -57,6 +57,54 @@ public class PeerRegistryTest {
 	}
 
 	@Test
+	public void eachPeerIsConnectedThroughItsOwnHandlesInEitherRole() {
+		PeerRegistry<String> registry = new PeerRegistry<>();
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub", PEER);
+		registry.register(PeerRegistry.Role.PUBLISH, "pub", PEER);
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "other", OTHER_PEER);
+
+		assertFalse(registry.hasHandle(PEER.uuid, set()::contains));
+		assertTrue(registry.hasHandle(PEER.uuid, set("sub")::contains));
+		assertTrue(registry.hasHandle(PEER.uuid, set("pub")::contains));
+		assertFalse(registry.hasHandle(OTHER_PEER.uuid, set("sub", "pub")::contains));
+		assertFalse(registry.hasHandle(PEER.uuid, set("other")::contains));
+	}
+
+	@Test
+	public void restartedPeerIsNotConnectedThroughItsOldHandles() {
+		PeerRegistry<String> registry = new PeerRegistry<>();
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub", PEER);
+		registry.register(PeerRegistry.Role.PUBLISH, "pub", PEER);
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub2", PEER);
+
+		assertFalse(registry.hasHandle(PEER.uuid, set("sub", "pub")::contains));
+		assertTrue(registry.hasHandle(PEER.uuid, set("sub2")::contains));
+	}
+
+	@Test
+	public void lostPeerIsNotConnectedWhileTheOthersStay() {
+		PeerRegistry<String> registry = new PeerRegistry<>();
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub", PEER);
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "other", OTHER_PEER);
+		registry.lose("sub");
+
+		assertFalse(registry.hasHandle(PEER.uuid, set("sub", "other")::contains));
+		assertTrue(registry.hasHandle(OTHER_PEER.uuid, set("sub", "other")::contains));
+		assertNull(registry.get("sub"));
+		assertEquals(OTHER_PEER, registry.get("other"));
+	}
+
+	@Test
+	public void peerOfAHandleIsTheOneToShow() {
+		PeerRegistry<String> registry = new PeerRegistry<>();
+		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub", PEER);
+		registry.updateCallsign("sub", "renamed");
+
+		assertEquals("renamed", registry.get("sub").callsign);
+		assertNull(registry.get("unknown"));
+	}
+
+	@Test
 	public void rediscoveryOnANewHandleDropsEveryOldHandle() {
 		PeerRegistry<String> registry = new PeerRegistry<>();
 		registry.register(PeerRegistry.Role.SUBSCRIBE, "sub", PEER);

@@ -33,6 +33,7 @@ import org.robolectric.RuntimeEnvironment;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +42,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 @RunWith(RobolectricTestRunner.class)
 public class ClimbingGeometryBuilderTest {
@@ -709,7 +711,8 @@ public class ClimbingGeometryBuilderTest {
 		OsmCollectionEntity crag = relation(2L, "crag");
 		crag.osmNodes = Arrays.asList(21L, 22L);
 		box(crag, 45.001, 24.002, 45.001, 24.001);
-		// Out of the bounds, so read for the area: a crag, and its node, which is not loaded.
+		// Out of the bounds, so read for the area: a crag, and its node, loaded as the area's.
+		node(nodes, 41L, 45.009, 24.009, routeStart);
 		OsmCollectionEntity outside = relation(3L, "crag");
 		outside.osmNodes = Collections.singletonList(41L);
 		box(outside, 45.009, 24.009, 45.009, 24.009);
@@ -746,11 +749,120 @@ public class ClimbingGeometryBuilderTest {
 		assertFalse(cragSite.area);
 		assertTrue(cragSite.children.isEmpty());
 		assertEquals(2, cragSite.routeStarts.size());
-		// The one out of the bounds only stands where it is.
+		// The one out of the bounds holds its routes as one in them, so that the zooms are
+		// the same whatever the bounds; only its nodes are not told, none being in the bounds.
 		PinZoomWindows.Site outsideSite = sites.get(2);
 		assertEquals(ClimbingGeometryBuilder.siteKey(3L), outsideSite.key);
-		assertTrue(outsideSite.routeStarts.isEmpty());
+		assertEquals(Collections.singletonList(new MapCoordinate(45.009, 24.009)),
+				outsideSite.routeStarts);
 		assertTrue(outsideSite.nodes.isEmpty());
+	}
+
+	@Test
+	public void sitesOutOfTheBoundsAreReadDownTheNest() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		JSONObject routeStart = new JSONObject().put("sport", "climbing")
+				.put("climbing", "route_bottom");
+		node(nodes, 21L, 45.001, 24.001, routeStart);
+		node(nodes, 51L, 45.008, 24.008, routeStart);
+		node(nodes, 52L, 45.008, 24.0081, routeStart);
+		// In the bounds: the area and one crag. Out of them: a sector of the area, and the
+		// crag of that sector.
+		OsmCollectionEntity area = relation(1L, "area", 2L, 5L);
+		area.osmNodes = Arrays.asList(21L, 51L, 52L);
+		box(area, 45.01, 24.01, 45, 24);
+		OsmCollectionEntity crag = relation(2L, "crag");
+		crag.osmNodes = Collections.singletonList(21L);
+		box(crag, 45.001, 24.001, 45.001, 24.001);
+		OsmCollectionEntity sector = relation(5L, "area", 6L);
+		sector.osmNodes = Arrays.asList(51L, 52L);
+		box(sector, 45.008, 24.0081, 45.008, 24.008);
+		OsmCollectionEntity sectorCrag = relation(6L, "crag");
+		sectorCrag.osmNodes = Arrays.asList(51L, 52L);
+		box(sectorCrag, 45.008, 24.0081, 45.008, 24.008);
+		Map<Long, OsmCollectionEntity> stored = new HashMap<>();
+		stored.put(5L, sector);
+		stored.put(6L, sectorCrag);
+		List<List<Long>> read = new ArrayList<>();
+
+		List<PinZoomWindows.Site> sites = ClimbingGeometryBuilder.toSites(
+				Arrays.asList(area, crag), nodes, ids -> {
+					read.add(new ArrayList<>(ids));
+					List<OsmCollectionEntity> found = new ArrayList<>();
+					for (Long id : ids) {
+						if (stored.containsKey(id)) {
+							found.add(stored.get(id));
+						}
+					}
+					return found;
+				});
+
+		// A level of the nest a read.
+		assertEquals(Arrays.asList(Collections.singletonList(5L), Collections.singletonList(6L)),
+				read);
+		assertEquals(4, sites.size());
+		PinZoomWindows.Site sectorSite = sites.get(2);
+		assertEquals(ClimbingGeometryBuilder.siteKey(5L), sectorSite.key);
+		assertTrue(sectorSite.area);
+		assertEquals(Collections.singletonList(ClimbingGeometryBuilder.siteKey(6L)),
+				sectorSite.children);
+		// Its routes are its crag's.
+		assertTrue(sectorSite.routeStarts.isEmpty());
+		PinZoomWindows.Site sectorCragSite = sites.get(3);
+		assertEquals(ClimbingGeometryBuilder.siteKey(6L), sectorCragSite.key);
+		assertEquals(2, sectorCragSite.routeStarts.size());
+		assertTrue(sectorCragSite.nodes.isEmpty());
+	}
+
+	@Test
+	public void cragsHandOverAtTheSameZoomWhicheverOfThemTheBoundsTakeIn() throws Exception {
+		Map<Long, OsmNode> nodes = new HashMap<>();
+		JSONObject routeStart = new JSONObject().put("sport", "climbing")
+				.put("climbing", "route_bottom");
+		// Three crags of one area, their routes about 20 m, 5 m and 2 m apart.
+		double[] spacings = {0.00025, 0.00006, 0.000025};
+		List<OsmCollectionEntity> crags = new ArrayList<>();
+		List<Long> areaNodes = new ArrayList<>();
+		long nodeId = 100;
+		for (int index = 0; index < spacings.length; index++) {
+			double latitude = 45.001 + index * 0.004;
+			OsmCollectionEntity crag = relation(2L + index, "crag");
+			List<Long> cragNodes = new ArrayList<>();
+			for (int route = 0; route < 5; route++) {
+				node(nodes, nodeId, latitude, 24.001 + route * spacings[index], routeStart);
+				cragNodes.add(nodeId++);
+			}
+			crag.osmNodes = cragNodes;
+			areaNodes.addAll(cragNodes);
+			box(crag, latitude, 24.001 + 4 * spacings[index], latitude, 24.001);
+			crags.add(crag);
+		}
+		OsmCollectionEntity area = relation(1L, "area", 2L, 3L, 4L);
+		area.osmNodes = areaNodes;
+		box(area, 45.01, 24.01, 45, 24);
+		Function<List<Long>, Collection<OsmCollectionEntity>> stored = ids -> {
+			List<OsmCollectionEntity> found = new ArrayList<>();
+			for (OsmCollectionEntity crag : crags) {
+				if (ids.contains(crag.osmID)) {
+					found.add(crag);
+				}
+			}
+			return found;
+		};
+
+		List<OsmCollectionEntity> all = new ArrayList<>(crags);
+		all.add(area);
+		float handover = PinZoomWindows.compute(ClimbingGeometryBuilder.toSites(all, nodes,
+				stored)).window(ClimbingGeometryBuilder.siteKey(2L)).handover;
+
+		// A view of one crag only loads it and the area, whose nodes are those of them all.
+		for (OsmCollectionEntity crag : crags) {
+			PinZoomWindows.Result zooms = PinZoomWindows.compute(ClimbingGeometryBuilder.toSites(
+					Arrays.asList(area, crag), nodes, stored));
+			assertEquals(handover, zooms.window(ClimbingGeometryBuilder.siteKey(crag.osmID))
+					.handover, 0);
+			assertEquals(handover, zooms.nodeZoom(crag.osmNodes.get(0)), 0);
+		}
 	}
 
 	@Test

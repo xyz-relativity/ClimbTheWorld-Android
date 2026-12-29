@@ -1,5 +1,7 @@
 package com.climbtheworld.app.walkietalkie.application.states;
 
+import android.content.res.Resources;
+import android.graphics.PorterDuff;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
@@ -26,19 +28,30 @@ abstract public class WalkietalkieHandler {
 	private static final String TAG = WalkietalkieHandler.class.getSimpleName();
 	private OpusTools.Encoder encoder;
 	private final List<byte[]> endBleep = new ArrayList<>();
-	public AppCompatActivity parent;
-	FeedBackDisplay feedbackView = new FeedBackDisplay();
+	// What the screen shows of the state, null once the screen is gone, see leaveScreen. It is
+	// all the state has of the screen.
+	private volatile FeedBackDisplay feedbackView;
 	private IDataEvent dataChannelListener;
 	private volatile IPlaybackMonitor playbackMonitor;
 	private final LevelMeter levelMeter = new LevelMeter();
 	private boolean finished;
 
 	WalkietalkieHandler(AppCompatActivity parent) {
-		this.parent = parent;
-		feedbackView.energyDisplay = parent.findViewById(R.id.progressBar);
-		feedbackView.mic = parent.findViewById(R.id.microphoneIcon);
+		feedbackView = new FeedBackDisplay(parent.getLifecycle(),
+				parent.findViewById(R.id.progressBar), parent.findViewById(R.id.microphoneIcon));
 
-		loadEndBleepData(); // disable bleep for now
+		loadEndBleepData(parent.getResources()); // disable bleep for now
+	}
+
+	/**
+	 * Lets go of the screen, which is going away: its views would keep the whole of it. Called on
+	 * the main thread.
+	 *
+	 * @return whether the state can carry on without a screen
+	 */
+	public boolean leaveScreen() {
+		feedbackView = null;
+		return false;
 	}
 
 	public void setDataChannelListener(IDataEvent dataChannelListener) {
@@ -55,10 +68,10 @@ abstract public class WalkietalkieHandler {
 				&& SystemClock.elapsedRealtime() - monitor.getLastAudioPlayedMs() < echoTailMs;
 	}
 
-	private void loadEndBleepData() {
+	private void loadEndBleepData(Resources resources) {
 		try {
 			BufferedReader reader = new BufferedReader(
-					new InputStreamReader(parent.getResources().openRawResource(R.raw.end_bleep)));
+					new InputStreamReader(resources.openRawResource(R.raw.end_bleep)));
 			String line = reader.readLine();
 
 			while (line != null) {
@@ -78,18 +91,30 @@ abstract public class WalkietalkieHandler {
 	 * the screen is there to see it, see LevelMeter.
 	 */
 	void updateEnergy(double energy) {
-		boolean visible = parent.getLifecycle().getCurrentState()
-				.isAtLeast(Lifecycle.State.STARTED);
+		FeedBackDisplay display = feedbackView;
+		boolean visible = display != null
+				&& display.lifecycle.getCurrentState().isAtLeast(Lifecycle.State.STARTED);
 		final int level = levelMeter.next(energy, SystemClock.elapsedRealtime(), visible);
 		if (level != LevelMeter.NONE) {
-			runOnUiThread(() -> feedbackView.energyDisplay.setProgress(level));
+			runOnUiThread(() -> display.energyDisplay.setProgress(level));
 		}
 	}
 
 	/** Empties the level bar, as once a recording is done. Runs on the UI thread. */
 	void clearEnergy() {
 		levelMeter.barChanged();
-		feedbackView.energyDisplay.setProgress(0);
+		FeedBackDisplay display = feedbackView;
+		if (display != null) {
+			display.energyDisplay.setProgress(0);
+		}
+	}
+
+	/** Colours the microphone icon, one of the MIC colours. Runs on the UI thread. */
+	void showMic(int color) {
+		FeedBackDisplay display = feedbackView;
+		if (display != null) {
+			display.mic.setColorFilter(color, PorterDuff.Mode.MULTIPLY);
+		}
 	}
 
 	void runOnUiThread(Runnable r) {
@@ -167,8 +192,15 @@ abstract public class WalkietalkieHandler {
 		long getLastAudioPlayedMs();
 	}
 
-	public static class FeedBackDisplay {
-		ProgressBar energyDisplay;
-		ImageView mic;
+	private static final class FeedBackDisplay {
+		private final Lifecycle lifecycle;
+		private final ProgressBar energyDisplay;
+		private final ImageView mic;
+
+		private FeedBackDisplay(Lifecycle lifecycle, ProgressBar energyDisplay, ImageView mic) {
+			this.lifecycle = lifecycle;
+			this.energyDisplay = energyDisplay;
+			this.mic = mic;
+		}
 	}
 }

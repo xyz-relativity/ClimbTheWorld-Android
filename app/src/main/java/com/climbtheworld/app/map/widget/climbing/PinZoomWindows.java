@@ -25,10 +25,13 @@ import java.util.Set;
  * together for its size, as the crags along a long cliff, hands over once it is as long as the
  * screen is wide, sooner than its pins stand apart.
  * <p>
- * The crags of one area hand over together, at the zoom the first of them would by itself:
- * once one pin of a level changes, they all do, so that the crags of an area never show as pins
- * for some and as routes for others. So do the areas of one area, by themselves. The crags in no area, which have no area to
- * settle a zoom for them, hand over at the level of the loose pins.
+ * The crags of one area hand over together: once one pin of a level changes, they all do, so
+ * that the crags of an area never show as pins for some and as routes for others. They do
+ * once their pins stand well apart, CRAG_SPACING_DP from one to its nearest neighbour for the
+ * median of them, however close together their routes still are: by then a crag or two fill
+ * the view, and its routes are what is looked for. So do the areas of one area, by
+ * themselves, at the zoom the first of them would by itself. The crags in no area, which
+ * have no area to settle a zoom for them, hand over at the level of the loose pins.
  */
 public final class PinZoomWindows {
 	/** The pins of the routes of a crag or area show no sooner: their numbers load from here. */
@@ -54,6 +57,13 @@ public final class PinZoomWindows {
 	 * screen with its hull and no pin, however close together what it holds still is.
 	 */
 	static final float MAX_SPAN_DP = 400f;
+	/**
+	 * The crags of one area or crag show their routes once their pins stand this far apart on
+	 * the screen, about a third of the width of a phone, a little over two of their pins. From
+	 * where the user wants the routes at Grand Morne (zoom 18.7), Chez Roger (17.3) and Rumney
+	 * (17.6): there the routes are well short of a pin apart.
+	 */
+	static final float CRAG_SPACING_DP = 115f;
 	/** Children closer than this are taken to be this far apart, in metres. */
 	private static final double MIN_SPACING_METERS = 0.5;
 	private static final double EARTH_CIRCUMFERENCE_METERS = 40075016.686;
@@ -275,9 +285,10 @@ public final class PinZoomWindows {
 		 *              ready to show its crags does not bring out the routes of the crags next
 		 *              to it
 		 * @return the zoom at which the areas, or the crags, that are members of the site hand
-		 * over to what they hold, all together, so that pins of two levels never mix among them:
-		 * the zoom the first of them to be ready would hand over at by itself. NaN for a site
-		 * with no such member holding anything
+		 * over to what they hold, all together, so that pins of two levels never mix among them.
+		 * For the crags, where their pins stand well apart, see cragsHandoverZoom; for the
+		 * areas, and for a crag by itself, the zoom the first of them to be ready would hand
+		 * over at by itself. NaN for a site with no such member holding anything
 		 */
 		private float membersHandover(Site site, boolean areas) {
 			String key = site.key + (areas ? "|areas" : "|crags");
@@ -286,6 +297,7 @@ public final class PinZoomWindows {
 				return known;
 			}
 			List<Double> wanted = new ArrayList<>();
+			List<Site> holding = new ArrayList<>();
 			int levels = 0;
 			boolean toRoutes = false;
 			for (String childKey : site.children) {
@@ -298,13 +310,16 @@ public final class PinZoomWindows {
 					continue;
 				}
 				wanted.add(zoom);
+				holding.add(child);
 				int childLevels = levelsBelow(child, new HashSet<>());
 				levels = Math.max(levels, childLevels);
 				toRoutes |= childLevels == 0 && !child.routeStarts.isEmpty();
 			}
 			float result = Float.NaN;
 			if (!wanted.isEmpty()) {
-				Collections.sort(wanted);
+				double ready = !areas && holding.size() > 1
+						? cragsHandoverZoom(holding, site.center.getLatitude())
+						: Collections.min(wanted);
 				float start = window(site).handover;
 				float earliest = start + MIN_WINDOW;
 				if (toRoutes) {
@@ -312,8 +327,7 @@ public final class PinZoomWindows {
 				}
 				float latest = ROUTE_MAX - levels * MIN_WINDOW;
 				result = earliest >= latest ? Math.max(latest, start)
-						: Math.max(earliest, Math.min(latest,
-						snap(wanted.get(0))));
+						: Math.max(earliest, Math.min(latest, snap(ready)));
 			}
 			membersHandovers.put(key, result);
 			return result;
@@ -409,6 +423,31 @@ public final class PinZoomWindows {
 			}
 			return zoomShowing(site.sizeMeters, LONE_CHILD_SPAN_PINS * pinWidths.get(0), latitude);
 		}
+		double apart = apartZoom(points, pinWidths, latitude);
+		return site.sizeMeters < MIN_SPACING_METERS ? apart
+				: Math.min(apart, zoomShowing(site.sizeMeters, MAX_SPAN_DP, latitude));
+	}
+
+	/**
+	 * @return the zoom at which the crags of one area or crag, two of them at least, hand over
+	 * to what they hold: where their pins stand CRAG_SPACING_DP apart, each from its nearest
+	 * neighbour, for the median of them
+	 */
+	static double cragsHandoverZoom(List<Site> crags, double latitude) {
+		List<MapCoordinate> centers = new ArrayList<>();
+		for (Site crag : crags) {
+			centers.add(crag.center);
+		}
+		return apartZoom(centers, Collections.nCopies(centers.size(), CRAG_SPACING_DP),
+				latitude);
+	}
+
+	/**
+	 * @return the zoom at which the points, two at least, stand apart: where the distance from
+	 * one to its nearest neighbour is its width on the screen, for the median of them
+	 */
+	private static double apartZoom(List<MapCoordinate> points, List<Float> widths,
+	                                double latitude) {
 		List<Double> zooms = new ArrayList<>();
 		for (int index = 0; index < points.size(); index++) {
 			double nearest = Double.MAX_VALUE;
@@ -418,13 +457,11 @@ public final class PinZoomWindows {
 							points.get(other)));
 				}
 			}
-			zooms.add(zoomShowing(Math.max(nearest, MIN_SPACING_METERS), pinWidths.get(index),
+			zooms.add(zoomShowing(Math.max(nearest, MIN_SPACING_METERS), widths.get(index),
 					latitude));
 		}
 		Collections.sort(zooms);
-		double apart = zooms.get(zooms.size() / 2);
-		return site.sizeMeters < MIN_SPACING_METERS ? apart
-				: Math.min(apart, zoomShowing(site.sizeMeters, MAX_SPAN_DP, latitude));
+		return zooms.get(zooms.size() / 2);
 	}
 
 	/** @return the zoom at which the metres are that long on the screen, at the latitude */

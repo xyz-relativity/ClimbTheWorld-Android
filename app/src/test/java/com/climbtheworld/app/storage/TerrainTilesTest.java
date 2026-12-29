@@ -67,6 +67,32 @@ public class TerrainTilesTest {
 	}
 
 	@Test
+	public void itTellsWhatIsMissingAndWhatIsBeingFetched() {
+		assertFalse(tiles.isMissing(KEY));
+		assertFalse(tiles.isLoading(KEY));
+
+		assertTrue(tiles.startLoading(KEY));
+		assertTrue(tiles.isLoading(KEY));
+		assertFalse(tiles.isMissing(KEY));
+		tiles.missing(KEY, tiles.getGeneration());
+		assertFalse(tiles.isLoading(KEY));
+		assertTrue(tiles.isMissing(KEY));
+
+		// Neither a tile held nor one that failed.
+		load(KEY + 1);
+		assertFalse(tiles.isLoading(KEY + 1));
+		assertFalse(tiles.isMissing(KEY + 1));
+		assertTrue(tiles.startLoading(KEY + 2));
+		tiles.failed(KEY + 2, tiles.getGeneration());
+		assertFalse(tiles.isLoading(KEY + 2));
+		assertFalse(tiles.isMissing(KEY + 2));
+
+		// Found out again after a release.
+		tiles.release();
+		assertFalse(tiles.isMissing(KEY));
+	}
+
+	@Test
 	public void theTilesLeastRecentlyReadMakeWay() {
 		for (long key = 0; key < MAX_TILES; key++) {
 			load(key);

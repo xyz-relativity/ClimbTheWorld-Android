@@ -349,9 +349,16 @@ public class Configs {
 		// The size of MapLibre's tile cache, in megabytes, see MapLibreMapWidget.applyCacheSize.
 		mapCacheSizeMb(R.string.map_cache_size, R.string.map_cache_size_description,
 				"mapCacheSizeMb", MapCacheSize.DEFAULT_MB, MapCacheSize.MIN_MB, MapCacheSize.MAX_MB),
+		// The last position, made up until the first, see VirtualCamera.isRealPosition: the defaults
+		// are the same as in Globals.virtualCamera.
 		virtualCameraDegLat(-1, -1, "virtualCameraDegLat", 45.35384f),
 		virtualCameraDegLon(-1, -1, "virtualCameraDegLon", 24.63507f),
+		// The style of every map but the editors', which have their own, see
+		// MapLibreMapWidget.Profile.
 		mapStyleId(-1, -1, "mapStyleId", "openfreemap-liberty"),
+		// The style of the node and relation editors' maps. Null until the user picks one there:
+		// they show the style of the other maps until then.
+		editorMapStyleId(-1, -1, "editorMapStyleId", null),
 		// Whether the maps stand on the 3D terrain, with their 3D button on: the A.R. minimap, and
 		// every other map, see MapLibreMapWidget.Profile.
 		arMinimap3dTerrain(-1, -1, "arMinimap3dTerrain", false),
@@ -361,6 +368,9 @@ public class Configs {
 		// On the terrain, it starts tilted all the way (MapLibre's default maximum).
 		arMinimap3dTilt(-1, -1, "arMinimap3dTilt", 60f),
 		arMinimap2dTilt(-1, -1, "arMinimapTilt", 0f),
+		// Whether the editors' maps colour the ground by its slope and outline its cliffs, see
+		// SlopeOverlay.
+		showSlopeOverlay(-1, -1, "showSlopeOverlay", false),
 
 		// OpenStreetMap's OAuth 2 access token, and the PKCE secrets of a login under way.
 		oauth2Token(-1, -1, "oauth2Token", null),

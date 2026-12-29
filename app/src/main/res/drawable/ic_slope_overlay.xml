@@ -1,0 +1,38 @@
+<!-- The slope overlay of the editors' maps: a cliff from the side, its wall in the colours of the
+     steep ground, with a point of the outline at its foot and at its top, in their colours. See
+     SlopeOverlayLook. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillAlpha=".9"
+        android:fillColor="#FFFFFF"
+        android:pathData="M4,35L17,35L28,10L44,10L44,43L4,43Z"
+        android:strokeColor="#000000"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4" />
+    <path
+        android:pathData="M17,35L20.67,26.67"
+        android:strokeColor="#E07E54"
+        android:strokeWidth="6" />
+    <path
+        android:pathData="M20.67,26.67L24.33,18.33"
+        android:strokeColor="#C42C37"
+        android:strokeWidth="6" />
+    <path
+        android:pathData="M24.33,18.33L28,10"
+        android:strokeColor="#7F0C59"
+        android:strokeWidth="6" />
+    <path
+        android:fillColor="#00AAFF"
+        android:pathData="M12.5,35A4.5,4.5 0,1 1 21.5,35A4.5,4.5 0,1 1 12.5,35Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#191919"
+        android:pathData="M23.5,10A4.5,4.5 0,1 1 32.5,10A4.5,4.5 0,1 1 23.5,10Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.6" />
+</vector>

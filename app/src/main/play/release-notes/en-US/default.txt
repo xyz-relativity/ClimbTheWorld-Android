@@ -1,6 +1,6 @@
-- Show areas, crags and routes on the map by how far apart they stand, with every pin of the zoom.
-- New pins for route tops, and for the anchors between pitches of multi-pitch routes.
-- Colour relief and Slopes replace OpenTopoMap.
-- Set the map cache size in the settings, 1 GB at first.
-- Smoother A.R. view while moving, and steadier virtual terrain.
-- Fix a country download emptied by an Overpass error, and a crash when tapping the version.
+- Route pins at the start of routes mapped as ways, and one pin with arrows for the routes starting at the same point.
+- Crag and area outlines around the tops and lines of their routes too.
+- New Satellite map, with the roads, paths and names of the default map over it.
+- A tilt button between the zoom buttons.
+- Bookmarks first in My Bookmarks & Log Book.
+- Shorter compass messages, as toasts.

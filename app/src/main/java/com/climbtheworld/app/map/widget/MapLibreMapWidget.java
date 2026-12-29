@@ -16,6 +16,7 @@ import static org.maplibre.android.style.layers.PropertyFactory.iconAnchor;
 import static org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement;
 import static org.maplibre.android.style.layers.PropertyFactory.iconImage;
 import static org.maplibre.android.style.layers.PropertyFactory.iconOpacity;
+import static org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotate;
 import static org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment;
 import static org.maplibre.android.style.layers.PropertyFactory.lineCap;
@@ -45,6 +46,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
@@ -81,6 +84,7 @@ import com.climbtheworld.app.map.widget.climbing.RouteStartPicks;
 import com.climbtheworld.app.map.widget.climbing.RouteWay;
 import com.climbtheworld.app.navigate.widgets.CompassBlur;
 import com.climbtheworld.app.navigate.widgets.CompassStatusBadge;
+import com.climbtheworld.app.sensors.camera.VirtualCamera;
 import com.climbtheworld.app.sensors.orientation.HeadingConfidence;
 import com.climbtheworld.app.sensors.orientation.OrientationManager;
 import com.climbtheworld.app.storage.CachedDataManager;
@@ -227,7 +231,7 @@ public class MapLibreMapWidget {
 	private static final String CLUSTER_IMAGE_ID = "ctw-cluster-image";
 	// With the filter badge, while the clusters count only the POIs matching the display filters.
 	private static final String CLUSTER_FILTERED_IMAGE_ID = "ctw-cluster-filtered-image";
-	private static final String TERRAIN_SOURCE_ID = "ctw-terrain-source";
+	static final String TERRAIN_SOURCE_ID = "ctw-terrain-source";
 	private static final String SHADING_LAYER_ID = "ctw-shading-layer";
 	// Under the slope colours or the colour relief, see MapStyleDefinition.Ground.
 	private static final String GROUND_LAYER_ID = "ctw-ground-layer";
@@ -254,6 +258,8 @@ public class MapLibreMapWidget {
 	// How far the view zooms in past the zoom its data was loaded at before the data is loaded
 	// again, for the smaller view: see isZoomedInPastLoad.
 	static final double RELOAD_ZOOM_IN_LEVELS = 2;
+	// The tag of what applyCacheSize logs.
+	private static final String CACHE_TAG = "MapCache";
 	// The size MapLibre's tile cache was last given, in megabytes, see applyCacheSize.
 	private static int appliedCacheSizeMb;
 	private static final Map<Profile, SessionState> sessionStates = new EnumMap<>(Profile.class);
@@ -263,8 +269,11 @@ public class MapLibreMapWidget {
 	private final View container;
 	private final Configs configs;
 	private final SessionState session;
+	// See Profile.styleKey.
+	private final Configs.ConfigKey styleKey;
 	private final MapView mapView;
 	private final View loadingIndicator;
+	private final MapLoadingMessage loadingMessage;
 	private final ClimbingGeometryBuilder climbingGeometryBuilder = new ClimbingGeometryBuilder();
 	private final Map<Long, DisplayableGeoNode> visiblePois = new ConcurrentHashMap<>();
 	private final Map<Long, DisplayableGeoNode> renderedPois = new HashMap<>();
@@ -293,6 +302,9 @@ public class MapLibreMapWidget {
 	private final Configs.ConfigKey tilt2dKey;
 	// Whether the map stands on the 3D terrain, as terrainKey said last, see applyTerrain3d.
 	private boolean terrain3d;
+	// Colours the ground by its slope and outlines its cliffs, null for a map that never does, see
+	// Profile.slopeOverlay.
+	private final SlopeOverlay slopeOverlay;
 	private List<ClimbingGeometryBuilder.GeometrySpec> pendingClimbingGeometry =
 			Collections.emptyList();
 	private String pendingHullGeoJson = EMPTY_FEATURE_COLLECTION;
@@ -342,6 +354,7 @@ public class MapLibreMapWidget {
 	private UiRelatedTask<PreparedPins> markerTask;
 	// Draws the lines of the routes anew once a pin of a start stepped, see redrawRouteWays.
 	private UiRelatedTask<String> routeWayTask;
+	// Made up until the first real position, see isObserverKnown.
 	private MapCoordinate observerLocation;
 	private MapCoordinate tapLocation;
 	// Unknown until the first heading arrives, and for good on devices without a compass.
@@ -438,12 +451,15 @@ public class MapLibreMapWidget {
 		this.rotationMode = session.rotationMode;
 		this.forceGhostPois = forceGhostPois;
 		this.showTapMarker = showTapMarker;
+		this.slopeOverlay = profile.slopeOverlay ? new SlopeOverlay(parent) : null;
+		this.styleKey = profile.styleKey;
 		this.terrainKey = profile.terrainKey;
 		this.tilt3dKey = profile.tilt3dKey;
 		this.tilt2dKey = profile.tilt2dKey;
 		this.terrain3d = configs.getBoolean(terrainKey);
 		this.mapView = container.findViewById(R.id.openMapView);
 		this.loadingIndicator = container.findViewById(R.id.mapLoadingIndicator);
+		this.loadingMessage = new MapLoadingMessage(mapView);
 		this.observerLocation = new MapCoordinate(Globals.virtualCamera.decimalLatitude,
 				Globals.virtualCamera.decimalLongitude, Globals.virtualCamera.elevationMeters);
 		this.tapLocation = observerLocation;
@@ -451,6 +467,7 @@ public class MapLibreMapWidget {
 		applyCacheSize(parent);
 		MapDataConnection.apply(parent);
 		mapView.onCreate(savedInstanceState);
+		loadingMessage.showSoon();
 		configureControls(container);
 		mapView.getMapAsync(this::onMapReady);
 		DownloadService.addListener(downloads);
@@ -476,19 +493,45 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Gives MapLibre's tile cache, which all the maps share, the size of the settings,
-	 * Configs.ConfigKey.mapCacheSizeMb: as the first map opens, and as the user leaves the
-	 * settings after changing it. A smaller size drops the tiles seen the longest ago at once.
-	 * Only to be used from the main thread.
+	 * Configs.ConfigKey.mapCacheSizeMb: as the app starts, see MainActivity, as the first map
+	 * opens should the app have started elsewhere, and as the user leaves the settings after
+	 * changing it. A smaller size drops the tiles seen the longest ago at once. Only to be used
+	 * from the main thread.
+	 * <p>
+	 * MapLibre only keeps the size while the app runs, so it is told each time the app starts.
+	 * The first time, it works out how much the cache holds by reading through the whole cache
+	 * file (maplibre-native 13.8, OfflineDatabase::initAmbientCacheSize), seconds for a full
+	 * one, and the longer the larger the cache, on the one thread that also reads the style and
+	 * the tiles from the cache: a map opened meanwhile stays blank, and says it is loading, see
+	 * MapLoadingMessage. So MapLibre is told as early as the app can, for the reading to be
+	 * done, or well on its way, by the time the first map opens. Not telling MapLibre does not
+	 * spare it: MapLibre then reads the cache the same way as it stores its first tile. Telling
+	 * it only once the first map had opened was tried: what the user asked for by then, as on
+	 * zooming out at once, waited instead, a map with parts missing that looked broken.
 	 */
 	public static synchronized void applyCacheSize(Context context) {
-		int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
+		final int sizeMb = Configs.instance(context).getInt(Configs.ConfigKey.mapCacheSizeMb);
 		if (sizeMb == appliedCacheSizeMb) {
 			return;
 		}
 		Context application = context.getApplicationContext();
 		MapLibre.getInstance(application);
-		OfflineManager.getInstance(application)
-				.setMaximumAmbientCacheSize(MapCacheSize.bytes(sizeMb), null);
+		final long started = SystemClock.elapsedRealtime();
+		OfflineManager.getInstance(application).setMaximumAmbientCacheSize(
+				MapCacheSize.bytes(sizeMb), new OfflineManager.FileSourceCallback() {
+					@Override
+					public void onSuccess() {
+						// The first time of a run, how long MapLibre took to read through its
+						// cache, during which it reads nothing else from it.
+						Log.i(CACHE_TAG, "Cache size of " + sizeMb + " MB set in "
+								+ (SystemClock.elapsedRealtime() - started) + " ms");
+					}
+
+					@Override
+					public void onError(@NonNull String message) {
+						Log.w(CACHE_TAG, "Cache size of " + sizeMb + " MB not set: " + message);
+					}
+				});
 		appliedCacheSizeMb = sizeMb;
 	}
 
@@ -796,6 +839,11 @@ public class MapLibreMapWidget {
 			tiltButton.setOnClickListener(view -> toggleTiltFromButton());
 		}
 
+		View slopeOverlayButton = container.findViewById(R.id.mapSlopeOverlayButton);
+		if (slopeOverlayButton != null) {
+			slopeOverlayButton.setOnClickListener(view -> toggleSlopeOverlayFromButton());
+		}
+
 		ImageView compassButton = container.findViewById(R.id.compassButton);
 		if (compassButton != null) {
 			compassButton.setOnClickListener(view -> {
@@ -814,21 +862,26 @@ public class MapLibreMapWidget {
 
 		updateLocationButton();
 		updateCompassButton();
+		applySlopeOverlaySetting();
 	}
 
 	private void loadSelectedStyle() {
 		if (map == null) {
 			return;
 		}
+		if (slopeOverlay != null) {
+			slopeOverlay.onStyleGone();
+		}
 
-		MapStyleDefinition style =
-				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
+		MapStyleDefinition style = getSelectedStyle();
 		loadedStyleId = style.getId();
 		applyMinZoom(style);
+		loadingMessage.showSoon();
 		map.setStyle(style.getStyleUrl(), loadedStyle -> {
 			if (destroyed) {
 				return;
 			}
+			loadingMessage.hide();
 			styleLoaded = true;
 			registeredPoiImages.clear();
 			registeredHeadingAccuracyImages.clear();
@@ -867,6 +920,9 @@ public class MapLibreMapWidget {
 				loadedStyle.setTerrain(newTerrain3d());
 			}
 			initializeOverlayLayers(loadedStyle);
+			if (slopeOverlay != null) {
+				slopeOverlay.onStyleLoaded(loadedStyle, style, HULL_FILL_LAYER_ID);
+			}
 			applyCamera(session.camera != null ? session.camera
 					: new MapCameraState(observerLocation, DEFAULT_ZOOM_LEVEL, 0, openingTilt()),
 					false);
@@ -875,6 +931,7 @@ public class MapLibreMapWidget {
 			applyRotationMode();
 			renderMarkers();
 			invalidateData();
+			updateSlopeOverlay();
 		});
 	}
 
@@ -994,7 +1051,7 @@ public class MapLibreMapWidget {
 	 * Adds a layer under the first of the given layers the style has, or else under its first
 	 * labels, or else over all of it.
 	 */
-	private static void addLayerBelow(Style style, Layer layer, String... belowLayerIds) {
+	static void addLayerBelow(Style style, Layer layer, String... belowLayerIds) {
 		String below = null;
 		for (String id : belowLayerIds) {
 			if (id != null && style.getLayer(id) != null) {
@@ -1019,10 +1076,11 @@ public class MapLibreMapWidget {
 
 	/**
 	 * Adds the terrain tiles as a source, once: the relief shading, the 3D terrain and the
-	 * attribution of the terrain the A.R. view places POIs on share it. On a map neither shaded
-	 * nor standing on the 3D terrain, no tile is fetched: the source only credits the terrain.
+	 * attribution of the terrain the A.R. view places POIs on, or that the slope overlay is made
+	 * from, share it. On a map neither shaded nor standing on the 3D terrain, no tile is fetched:
+	 * the source only credits the terrain.
 	 */
-	private static void addTerrainSource(Style style) {
+	static void addTerrainSource(Style style) {
 		if (style.getSource(TERRAIN_SOURCE_ID) != null) {
 			return;
 		}
@@ -1204,6 +1262,10 @@ public class MapLibreMapWidget {
 				.withProperties(
 						iconImage(TAP_IMAGE_ID),
 						iconAnchor(Property.ICON_ANCHOR_CENTER),
+						// Lies flat on the map when it is tilted, as the location marker, whose
+						// rotation alignment brings this along. This one has no heading, so it does
+						// not turn with the map.
+						iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
 						iconAllowOverlap(true),
 						iconIgnorePlacement(true)));
 		style.addLayer(new SymbolLayer(POI_LAYER_ID, POI_SOURCE_ID)
@@ -1284,15 +1346,28 @@ public class MapLibreMapWidget {
 	}
 
 	/**
-	 * Shows the style selected now, when another map changed it since this one loaded its own.
+	 * @return the style selected for this map, see Profile.styleKey: that of the other maps for an
+	 * editor's until the user picks one in an editor
 	 */
-	public void reloadStyleIfChanged() {
+	private MapStyleDefinition getSelectedStyle() {
+		String styleId = configs.getString(styleKey);
+		return MapStyleRegistry.getStyle(
+				styleId != null ? styleId : configs.getString(Configs.ConfigKey.mapStyleId));
+	}
+
+	/**
+	 * Shows the style selected now, when another map with the same setting, see Profile.styleKey,
+	 * changed it while over this one.
+	 */
+	private void reloadStyleIfChanged() {
 		// Without a map yet, it loads the selected style once it has one.
 		if (map == null || loadedStyleId == null) {
 			return;
 		}
-		if (!loadedStyleId.equals(MapStyleRegistry.getStyle(
-				configs.getString(Configs.ConfigKey.mapStyleId)).getId())) {
+		if (!loadedStyleId.equals(getSelectedStyle().getId())) {
+			// Once loaded, the style puts the camera back to the one kept for the profile, which
+			// may be that of the other map by now.
+			saveCamera();
 			styleLoaded = false;
 			loadSelectedStyle();
 		}
@@ -1300,10 +1375,11 @@ public class MapLibreMapWidget {
 
 	private void selectNextStyle() {
 		List<MapStyleDefinition> styles = MapStyleRegistry.getAvailableStyles();
-		MapStyleDefinition selected =
-				MapStyleRegistry.getStyle(configs.getString(Configs.ConfigKey.mapStyleId));
-		int nextIndex = (styles.indexOf(selected) + 1) % styles.size();
-		configs.setString(Configs.ConfigKey.mapStyleId, styles.get(nextIndex).getId());
+		int nextIndex = (styles.indexOf(getSelectedStyle()) + 1) % styles.size();
+		configs.setString(styleKey, styles.get(nextIndex).getId());
+		// As in reloadStyleIfChanged: the camera kept for the profile may be that of another map
+		// by now, as after an editor opened over this one was closed.
+		saveCamera();
 		styleLoaded = false;
 		loadSelectedStyle();
 	}
@@ -1331,11 +1407,15 @@ public class MapLibreMapWidget {
 		updateCompassButton();
 	}
 
+	/**
+	 * @param location where the observer is, which can still be the made-up position, see
+	 *                 isObserverKnown
+	 */
 	public void onLocationChange(MapCoordinate location) {
 		observerLocation = location;
 		updateObserverMarker();
 		updateViewCone();
-		if (followObserver && buttonAnimation == null) {
+		if (staysOnObserver(followObserver, observerLocation) && buttonAnimation == null) {
 			centerOnObserver();
 			// The recentering animations keep cancelling each other while moving, so the camera
 			// may not go idle until the observer stops.
@@ -1346,7 +1426,8 @@ public class MapLibreMapWidget {
 	/**
 	 * Draws a translucent cone centred on the observer covering the given field of view and a
 	 * circle outline at the given range. Both are geographic shapes, so they follow the map
-	 * rotation. A field of view or range of zero hides them.
+	 * rotation. A field of view or range of zero hides them, and so does an unknown position, see
+	 * isObserverKnown.
 	 */
 	public void setViewCone(double fieldOfViewDegrees, double rangeMeters) {
 		viewConeFieldOfViewDegrees = fieldOfViewDegrees;
@@ -2004,6 +2085,7 @@ public class MapLibreMapWidget {
 		if (!styleLoaded || map == null) {
 			return;
 		}
+		updateSlopeOverlay();
 		MapBounds visible = getVisibleBounds();
 		double zoom = map.getCameraPosition().zoom;
 		boolean covered = loadedBounds != null
@@ -2035,6 +2117,13 @@ public class MapLibreMapWidget {
 	 */
 	static boolean isZoomedInPastLoad(double loadedZoom, double zoom) {
 		return zoom - loadedZoom >= RELOAD_ZOOM_IN_LEVELS;
+	}
+
+	/** Has the slope overlay cover what the map shows now. */
+	private void updateSlopeOverlay() {
+		if (slopeOverlay != null) {
+			slopeOverlay.onViewChanged(getVisibleBounds(), map.getCameraPosition().zoom);
+		}
 	}
 
 	/** The part of the map on screen, or null before the map is ready. */
@@ -2520,13 +2609,35 @@ public class MapLibreMapWidget {
 	}
 
 	/**
+	 * Whether the observer's position is a real one, rather than the one made up until the first,
+	 * see VirtualCamera.isRealPosition. Told from the position itself, as the A.R. view passes the
+	 * made-up one on like any other.
+	 */
+	private boolean isObserverKnown() {
+		return VirtualCamera.isRealPosition(observerLocation.getLatitude(),
+				observerLocation.getLongitude());
+	}
+
+	/**
 	 * Draws the observer where it is, turned to its heading, with the wedge of how far off the
-	 * heading may be. The heading arrives at sensor rate, and every source update makes MapLibre
-	 * parse, tile and lay the marker out again, so the marker is only sent once it would look
-	 * different: moved, turned by HEADING_EPSILON_DEGREES, or with another wedge.
+	 * heading may be, once its position is known. The heading arrives at sensor rate, and every
+	 * source update makes MapLibre parse, tile and lay the marker out again, so the marker is only
+	 * sent once it would look different: moved, turned by HEADING_EPSILON_DEGREES, or with another
+	 * wedge.
 	 */
 	private void updateObserverMarker() {
 		if (!styleLoaded || map == null || map.getStyle() == null) {
+			return;
+		}
+		if (!isObserverKnown()) {
+			// Only emptied when it shows something, as the view cone, see updateViewCone.
+			if (renderedObserverLocation != null) {
+				GeoJsonSource source = map.getStyle().getSourceAs(OBSERVER_SOURCE_ID);
+				if (source != null) {
+					source.setGeoJson(EMPTY_FEATURE_COLLECTION);
+				}
+				renderedObserverLocation = null;
+			}
 			return;
 		}
 		String accuracyImage =
@@ -2638,7 +2749,7 @@ public class MapLibreMapWidget {
 			return;
 		}
 
-		if (viewConeFieldOfViewDegrees <= 0 || viewConeRangeMeters <= 0) {
+		if (viewConeFieldOfViewDegrees <= 0 || viewConeRangeMeters <= 0 || !isObserverKnown()) {
 			// This runs at sensor rate even without a cone, and every source update makes the map
 			// redraw, so the sources are only emptied when they show something.
 			if (renderedViewConeCenter != null) {
@@ -2878,10 +2989,20 @@ public class MapLibreMapWidget {
 		return result;
 	}
 
+	/**
+	 * Whether the camera stays on the observer: while following, once the observer's position is a
+	 * real one, see isObserverKnown. Until then the map stays where it is, rather than go to a
+	 * made-up place, and centers on the first real position, see onLocationChange.
+	 */
+	static boolean staysOnObserver(boolean followObserver, MapCoordinate observer) {
+		return followObserver && VirtualCamera.isRealPosition(observer.getLatitude(),
+				observer.getLongitude());
+	}
+
 	private void setFollowObserver(boolean enabled) {
 		followObserver = enabled;
 		session.followObserver = enabled;
-		if (enabled) {
+		if (staysOnObserver(enabled, observerLocation)) {
 			// Recentering is a button move: once the camera settles, the data is loaded if the
 			// view left the loaded area, see refreshForView.
 			if (map == null) {
@@ -2930,6 +3051,35 @@ public class MapLibreMapWidget {
 		animateFromButton(CameraUpdateFactory.tiltTo(tilt));
 	}
 
+	private void toggleSlopeOverlayFromButton() {
+		boolean shown = !configs.getBoolean(Configs.ConfigKey.showSlopeOverlay);
+		configs.setBoolean(Configs.ConfigKey.showSlopeOverlay, shown);
+		if (slopeOverlay != null && shown) {
+			slopeOverlay.tellIfCoarse();
+		}
+		applySlopeOverlaySetting();
+	}
+
+	/**
+	 * Shows the slope overlay, or not, as the setting says, and so does its button. The editors
+	 * share the setting, and one may open over another.
+	 */
+	private void applySlopeOverlaySetting() {
+		if (slopeOverlay == null) {
+			return;
+		}
+		boolean shown = configs.getBoolean(Configs.ConfigKey.showSlopeOverlay);
+		slopeOverlay.setShown(shown);
+		ImageView button = container.findViewById(R.id.mapSlopeOverlayButton);
+		if (button != null) {
+			if (shown) {
+				button.clearColorFilter();
+			} else {
+				button.setColorFilter(BUTTON_OFF_TINT);
+			}
+		}
+	}
+
 	private void centerOnObserver() {
 		if (map == null) {
 			// Without a camera yet, the default one already starts on the observer.
@@ -2969,7 +3119,8 @@ public class MapLibreMapWidget {
 		CameraPosition camera = map.getCameraPosition();
 		// Each rotation cancels the animation recentering on the observer, so while following,
 		// rotate around the observer instead of leaving the map behind.
-		MapCoordinate target = followObserver ? observerLocation : fromLatLng(camera.target);
+		MapCoordinate target = staysOnObserver(followObserver, observerLocation)
+				? observerLocation : fromLatLng(camera.target);
 		moveCamera(target, camera.zoom, bearing, false);
 	}
 
@@ -3090,11 +3241,13 @@ public class MapLibreMapWidget {
 		MapDataConnection.onResume(parent);
 		mapView.onResume();
 		// Another map of the same setting may have turned the 3D terrain on or off meanwhile, as
-		// the node editor's over the map's.
+		// the node editor's over the map's. Before the style, which loads by it.
 		boolean terrainSetting = configs.getBoolean(terrainKey);
 		if (terrainSetting != terrain3d) {
 			applyTerrain3d(terrainSetting, false);
 		}
+		reloadStyleIfChanged();
+		applySlopeOverlaySetting();
 	}
 
 	public void onPause() {
@@ -3122,7 +3275,11 @@ public class MapLibreMapWidget {
 		DownloadService.removeListener(downloads);
 		Bookmarks.removeListener(bookmarksChanged);
 		RouteStartPicks.shared().removeListener(startPicked);
+		if (slopeOverlay != null) {
+			slopeOverlay.onDestroy();
+		}
 		destroyed = true;
+		loadingMessage.hide();
 		map = null;
 		styleLoaded = false;
 		if (updateTask != null) {
@@ -3150,7 +3307,8 @@ public class MapLibreMapWidget {
 	 * running session, starting from its own defaults when the app starts. Whether the map stands
 	 * on the 3D terrain is kept across app restarts, by the A.R. minimap for itself and by the
 	 * other maps for all of them. The A.R. minimap also keeps its tilt, on the terrain and off it;
-	 * the other maps open flat.
+	 * the other maps open flat. The style picked is kept across app restarts too: one for the
+	 * editors, one for all the other maps.
 	 */
 	public enum Profile {
 		/**
@@ -3158,15 +3316,28 @@ public class MapLibreMapWidget {
 		 * map has the terrain the AR view places POIs on, for its 3D terrain, it credits it, see
 		 * addTerrainSource.
 		 */
-		AR_MINIMAP(true, RotationMode.AUTO, Configs.ConfigKey.arMinimap3dTerrain,
-				Configs.ConfigKey.arMinimap3dTilt, Configs.ConfigKey.arMinimap2dTilt),
-		/** The node editor: stays on the node being edited instead of following the GPS. */
-		NODE_EDITOR(false, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain, null, null),
+		AR_MINIMAP(true, RotationMode.AUTO, false, Configs.ConfigKey.mapStyleId,
+				Configs.ConfigKey.arMinimap3dTerrain, Configs.ConfigKey.arMinimap3dTilt,
+				Configs.ConfigKey.arMinimap2dTilt),
+		/**
+		 * The node and relation editors: stays on what is being edited instead of following the
+		 * GPS, can show the slopes and cliffs of the ground, to map by, and keeps a style of its
+		 * own.
+		 */
+		NODE_EDITOR(false, RotationMode.STATIC, true, Configs.ConfigKey.editorMapStyleId,
+				Configs.ConfigKey.map3dTerrain, null, null),
 		/** Every other map. */
-		DEFAULT(true, RotationMode.STATIC, Configs.ConfigKey.map3dTerrain, null, null);
+		DEFAULT(true, RotationMode.STATIC, false, Configs.ConfigKey.mapStyleId,
+				Configs.ConfigKey.map3dTerrain, null, null);
 
 		private final boolean followObserver;
 		private final RotationMode rotationMode;
+		// Whether the map can colour the ground by its slope and outline its cliffs, see
+		// SlopeOverlay, as Configs.ConfigKey.showSlopeOverlay says.
+		private final boolean slopeOverlay;
+		// The setting keeping the map's style, which the layer button changes. The editors' is
+		// null until they pick one, see getSelectedStyle.
+		private final Configs.ConfigKey styleKey;
 		// The setting saying whether the map stands on the 3D terrain, see setTerrain3d.
 		private final Configs.ConfigKey terrainKey;
 		// The settings keeping the map's tilt on the 3D terrain and off it, which it opens at and
@@ -3175,10 +3346,13 @@ public class MapLibreMapWidget {
 		private final Configs.ConfigKey tilt3dKey;
 		private final Configs.ConfigKey tilt2dKey;
 
-		Profile(boolean followObserver, RotationMode rotationMode, Configs.ConfigKey terrainKey,
+		Profile(boolean followObserver, RotationMode rotationMode, boolean slopeOverlay,
+		        Configs.ConfigKey styleKey, Configs.ConfigKey terrainKey,
 		        Configs.ConfigKey tilt3dKey, Configs.ConfigKey tilt2dKey) {
 			this.followObserver = followObserver;
 			this.rotationMode = rotationMode;
+			this.slopeOverlay = slopeOverlay;
+			this.styleKey = styleKey;
 			this.terrainKey = terrainKey;
 			this.tilt3dKey = tilt3dKey;
 			this.tilt2dKey = tilt2dKey;

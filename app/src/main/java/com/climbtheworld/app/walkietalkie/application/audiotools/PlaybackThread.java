@@ -121,7 +121,10 @@ public class PlaybackThread extends Thread {
 						track.write(samples, 0, samples.length, AudioTrack.WRITE_BLOCKING);
 					}
 					lastAudioPlayedMs = SystemClock.elapsedRealtime();
-				} catch (IllegalArgumentException | IllegalStateException e) {
+				} catch (IllegalArgumentException | IllegalStateException
+				         | UnsupportedOperationException e) {
+					// The last is what AudioTrack.Builder throws when Android has no track to
+					// give. The next packet asks for one again.
 					Log.w(TAG, "Unable to play an Opus packet from client " + clientUUID + ".", e);
 				}
 			}

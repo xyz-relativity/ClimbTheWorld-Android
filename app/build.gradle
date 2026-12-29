@@ -6,8 +6,8 @@ android {
         applicationId = "com.climbtheworld.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "2026.12-1"
+        versionCode = 7
+        versionName = "2026.12-2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         javaCompileOptions {
             annotationProcessorOptions {
@@ -17,7 +17,11 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled = false
+            // R8 leaves out the code nothing uses, most of what the libraries bring.
+            // shrinkResources stays off: F-Droid's build and ours have to match byte for byte, and
+            // F-Droid advises against it there unless it saves a lot, which it cannot here.
+            minifyEnabled = true
+            proguardFiles(getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro')
         }
     }
     // Two builds of the same app, which install over each other: foss, all free software, and
@@ -111,7 +115,7 @@ dependencies {
     // MapLibre Native from its 3D terrain pull request (maplibre/maplibre-native#4190), with the
     // Vulkan renderer, as the released android-sdk. Not published anywhere:
     // build-maplibre-terrain.sh builds it into ../maplibre-terrain/maven, so nothing else builds
-    // this branch, the GitHub workflow included. Released: 'org.maplibre.gl:android-sdk:13.8.0'.
+    // this branch, the GitHub workflow included. Released: 'org.maplibre.gl:android-sdk:13.9.0'.
     implementation 'org.maplibre.gl:android-sdk:13.8.0-terrain'
 
     //multithreading handler

@@ -1,3 +1,13 @@
+=2026.12-2=
+========
+- Show the start of a route mapped as a way whose bottom node has no details of its own, as the OpenStreetMap wiki maps it, with a route pin holding the way's name, grade and length, and the route's top pin.
+- Show the routes starting at the same point on one pin, with an arrow on each side of its head to step to the next route, easiest first, and round again after the last. A band of their grade colours turns around the head, with the route shown under its pointer; a tap on the band lists them all. The lines of the routes not shown fade, so the one shown stands out.
+- Draw the outline of a crag or area around the tops and the lines of its routes too, not only where they start.
+- Add a Satellite map, the Sentinel-2 imagery of EOX under the roads, paths and names of the default map.
+- Add a tilt button between the zoom buttons, to tilt the map all the way or lay it flat again. The A.R. minimap keeps its tilt.
+- Show the bookmarks first, in "My Bookmarks & Log Book".
+- Show the compass's calibration and magnetic interference messages as short toasts.
+
 =2026.12-1=
 ========
 - Show areas, crags and routes on the map by how far apart they stand: an area gives way to its crags, and a crag to its routes, at the zoom where their pins stop overlapping, all the crags of one area at once, so that the map no longer goes blank between them. The crags in no area show from as far out as the areas.

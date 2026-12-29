@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import com.climbtheworld.app.configs.Configs;
 import com.climbtheworld.app.map.DisplayableGeoNode;
 import com.climbtheworld.app.map.marker.RouteStartPins;
 import com.climbtheworld.app.map.model.MapCoordinate;
@@ -711,6 +712,20 @@ public class MapLibreMapWidgetTest {
 		assertTrue(MapLibreMapWidget.headingChanged(Double.NaN, 10));
 		assertTrue(MapLibreMapWidget.headingChanged(10, Double.NaN));
 		assertFalse(MapLibreMapWidget.headingChanged(Double.NaN, Double.NaN));
+	}
+
+	@Test
+	public void theCameraStaysOnTheObserverOnceTheirPositionIsReal() {
+		MapCoordinate madeUp = new MapCoordinate(
+				(float) Configs.ConfigKey.virtualCameraDegLat.defaultVal,
+				(float) Configs.ConfigKey.virtualCameraDegLon.defaultVal);
+		MapCoordinate real = new MapCoordinate(46.2259683, -73.7403424);
+
+		assertTrue(MapLibreMapWidget.staysOnObserver(true, real));
+		assertFalse(MapLibreMapWidget.staysOnObserver(false, real));
+		// Following waits for the first real position.
+		assertFalse(MapLibreMapWidget.staysOnObserver(true, madeUp));
+		assertFalse(MapLibreMapWidget.staysOnObserver(false, madeUp));
 	}
 
 	@Test

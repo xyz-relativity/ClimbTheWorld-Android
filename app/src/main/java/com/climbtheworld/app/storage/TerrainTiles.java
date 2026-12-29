@@ -87,6 +87,21 @@ final class TerrainTiles {
 	}
 
 	/**
+	 * @return whether the tile is known not to exist at its zoom, as a fetch found, see
+	 * {@link #missing}
+	 */
+	boolean isMissing(long key) {
+		return missingTiles.contains(key);
+	}
+
+	/**
+	 * @return whether the tile is being fetched, see {@link #startLoading}
+	 */
+	boolean isLoading(long key) {
+		return loadingTiles.contains(key);
+	}
+
+	/**
 	 * @return what a fetch is to give back along with its result, see {@link #startLoading}
 	 */
 	int getGeneration() {
