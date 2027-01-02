@@ -647,6 +647,13 @@ public class MapLibreMapWidget {
 			return;
 		}
 		this.map = map;
+		// On the 3D terrain, the place the camera is moved to stays in the middle of the screen,
+		// on the ground: MapLibre otherwise leaves the centre at the height it had, sea level
+		// until a gesture, so a tilted map looks at the slope in front of that place, by the
+		// height of the ground times the tangent of the tilt. The moves made here give no height:
+		// following the observer, turning with the compass, centring on an element. Nothing
+		// changes for a map off the terrain.
+		map.setCenterClampedToGround(true);
 		map.getUiSettings().setCompassEnabled(false);
 		map.getUiSettings().setLogoEnabled(false);
 		map.getUiSettings().setAttributionGravity(Gravity.BOTTOM | Gravity.START);
